@@ -11,7 +11,7 @@ async def main():
                 r = json.loads(await ws.recv())
                 if r.get('id') == n: return r
                 if r.get('method') in ('Runtime.exceptionThrown', 'Runtime.consoleAPICalled', 'Log.entryAdded'): print(json.dumps(r['params'])[:600])
-        await cmd('Runtime.enable'); await cmd('Log.enable'); await cmd('Page.enable'); await cmd('Page.reload')
+        await cmd('Runtime.enable'); await cmd('Log.enable'); await cmd('Page.enable'); await cmd('Page.reload', {'ignoreCache': True})
         end = asyncio.get_event_loop().time() + wait
         while asyncio.get_event_loop().time() < end:
             try:

@@ -44,8 +44,17 @@ const game = {
   onHop(c) { this.say('BARRIER CROSSED — SHOCKWAVE'); burst(c, 50, 0xffe0a0, 200, 1); sfx(90, 0.6, 'sawtooth', 0.25); },
   damageEnemy(e, d, shock) { hitPlane(e, d, shock); }
 };
-window.game = game;
+window.game = game; game.teleport = () => teleport();
 const keys = new Set(); let mouseFire = false;
+// gamepad: left stick pitch / roll, right stick yaw / throttle, RT or A fire, LT warp, B camera, X next target, Y jump, LB / RB cycle landmarks / famous stars
+const pad = { p: 0, r: 0, y: 0, thr: 0, fire: false, warp: false, prev: [] };
+function pollPad() {
+  const g = [...(navigator.getGamepads?.() ?? [])].find(q => q && q.connected); pad.p = pad.r = pad.y = pad.thr = 0; pad.fire = pad.warp = false; if (!g) return;
+  const ax = i => { const v = g.axes[i] ?? 0; return Math.abs(v) < 0.12 ? 0 : (v - Math.sign(v) * 0.12) / 0.88; }, bt = i => g.buttons[i]?.pressed ?? false;
+  pad.r = ax(0); pad.p = ax(1); pad.y = ax(2); pad.thr = -ax(3); pad.fire = bt(7) || bt(0); pad.warp = bt(6);
+  const edge = (i, code) => { if (bt(i) && !pad.prev[i]) { dispatchEvent(new KeyboardEvent('keydown', { code })); dispatchEvent(new KeyboardEvent('keyup', { code })); } pad.prev[i] = bt(i); };
+  edge(1, 'KeyC'); edge(2, 'KeyT'); edge(3, 'KeyG'); edge(4, 'KeyY'); edge(5, 'KeyJ'); edge(9, game.running ? 'KeyM' : 'Enter');
+}
 
 // ------------------------------------------------------------ audio
 let ac = null, engOsc = null, engGain = null;
@@ -108,7 +117,7 @@ function updateFlow(dt) {
 function makeCraft(id, hostile) {
   const spec = PLANES[id], mesh = buildPlane(id, hostile); scene.add(mesh);
   return { id, spec, mesh, hostile, pos: V(), quat: new THREE.Quaternion(), vel: V(), speed: spec.maxSpeed * 0.7, hp: spec.hp, alive: true,
-    thr: 0.8, thrEff: 0.8, boost: 0, fireCd: 0, port: 0, ctl: { p: 0, r: 0, y: 0 }, ai: { evade: 0, dir: V(), jink: rnd(10) }, dead: 0, smoke: 0 };
+    thr: 0.8, thrEff: 0.8, boost: 0, fireCd: 0, port: 0, ctl: { p: 0, r: 0, y: 0 }, ai: { evade: 0, dir: V(), jink: rnd(10), flank: [0, 1, -1][Math.floor(rnd(3))] }, dead: 0, smoke: 0 };
 }
 function orient(c, fwd, up) {
   _u.crossVectors(up, fwd).normalize(); const u2 = _w.crossVectors(fwd, _u).normalize();
@@ -181,7 +190,8 @@ function integrate(c, dt, pitch, roll, yaw) {
   const s = c.spec, w = game.world;
   w.up(c.pos, _v); const wup = _v.clone();
   const fwd = V().copy(Z).applyQuaternion(c.quat), left = V().copy(X).applyQuaternion(c.quat);
-  const eff = clamp(c.speed / (s.stall * 1.9), 0.25, 1);
+  // control authority: weak near the stall, best around corner speed, stiffening again close to top speed
+  const eff = clamp(c.speed / (s.stall * 1.9), 0.25, 1) * (1 - 0.3 * clamp((c.speed - 0.8 * s.maxSpeed) / (0.4 * s.maxSpeed), 0, 1));
   c.quat.multiply(_q.setFromAxisAngle(X, -pitch * s.pitch * eff * dt));
   c.quat.multiply(_q.setFromAxisAngle(Z, roll * s.roll * eff * dt));
   const bank = left.dot(wup);
@@ -197,7 +207,7 @@ function integrate(c, dt, pitch, roll, yaw) {
   c.speed = clamp(c.speed, 15, s.maxSpeed * 1.35);
   c.vel.copy(fwd).multiplyScalar(c.speed);
   if (c.speed < s.stall) c.vel.addScaledVector(wup, -(s.stall - c.speed) * 1.2);
-  c.warpF = (c.warpF ?? 1) + ((!c.hostile && w.warp && keys.has('ShiftLeft') ? w.warp : 1) - (c.warpF ?? 1)) * Math.min(1, dt * 1.5);
+  c.warpF = (c.warpF ?? 1) + ((!c.hostile && w.warp && (keys.has('ShiftLeft') || keys.has('ShiftRight') || pad.warp) ? w.warp : 1) - (c.warpF ?? 1)) * Math.min(1, dt * 1.5);
   if (c.warpF > 1.01) c.vel.multiplyScalar(c.warpF);
   w.wind(c.pos, _w); c.windSpeed = _w.length(); c.vel.add(_w);
   const alt0 = w.alt(c.pos); if (alt0 > w.ceiling) c.vel.addScaledVector(wup, -(alt0 - w.ceiling) * 0.8);
@@ -228,24 +238,24 @@ function integrate(c, dt, pitch, roll, yaw) {
 function updatePlayer(dt) {
   const p = game.player;
   if (!p.alive) { p.dead -= dt; if (p.dead <= 0) { game.score = Math.max(0, game.score - 200); spawnPlayer(); } return; }
-  const k = c => keys.has(c);
+  const k = c => keys.has(c); pollPad();
   if (p.landed) {                                              // parked on a planet: hull repaired, lift off on R / S or after 12 s
     p.landed.t += dt; p.fireCd = 0;
-    if (p.landed.t > 0.6 && (k('KeyR') || k('KeyS') || k('ArrowDown') || p.landed.t > 12)) {
+    if (p.landed.t > 0.6 && (k('KeyR') || k('KeyS') || k('ArrowDown') || pad.p > 0.5 || pad.thr > 0.5 || p.landed.t > 12)) {
       game.world.up(p.pos, _v); const f = _u.copy(Z).applyQuaternion(p.quat).addScaledVector(_v, 0.7).normalize();
       p.pos.addScaledVector(_v, 14); orient(p, f.clone(), _v.clone()); p.speed = p.spec.stall * 1.8; p.thr = Math.max(p.thr, 0.8); p.thrEff = Math.max(p.thrEff, 0.8); p.boost = 40; p.bounceT = 0;
       game.say(`LIFT-OFF FROM ${p.landed.name.toUpperCase()}`, 2.5); p.landed = null;
     }
     return;
   }
-  const pi = (k('KeyS') || k('ArrowDown') ? 1 : 0) - (k('KeyW') || k('ArrowUp') ? 1 : 0);
-  const ri = (k('KeyD') || k('ArrowRight') ? 1 : 0) - (k('KeyA') || k('ArrowLeft') ? 1 : 0);
-  const yi = (k('KeyE') ? 1 : 0) - (k('KeyQ') ? 1 : 0);
+  const pi = clamp((k('KeyS') || k('ArrowDown') ? 1 : 0) - (k('KeyW') || k('ArrowUp') ? 1 : 0) + pad.p, -1, 1);
+  const ri = clamp((k('KeyD') || k('ArrowRight') ? 1 : 0) - (k('KeyA') || k('ArrowLeft') ? 1 : 0) + pad.r, -1, 1);
+  const yi = clamp((k('KeyE') ? 1 : 0) - (k('KeyQ') ? 1 : 0) + pad.y, -1, 1);
   const a = Math.min(1, dt * 7); p.ctl.p += (pi - p.ctl.p) * a; p.ctl.r += (ri - p.ctl.r) * a; p.ctl.y += (yi - p.ctl.y) * a;
-  p.thr = clamp(p.thr + ((k('KeyR') ? 1 : 0) - (k('KeyF') ? 1 : 0)) * dt * 0.7, 0, 1);
+  p.thr = clamp(p.thr + ((k('KeyR') ? 1 : 0) - (k('KeyF') ? 1 : 0) + pad.thr) * dt * 0.7, 0, 1);
   integrate(p, dt, p.ctl.p, p.ctl.r, p.ctl.y);
   const dz = game.world.wrap(p.pos); if (dz) camera.position.z += dz;
-  if (k('Space') || mouseFire) fire(p, dt); else p.fireCd = Math.max(0, p.fireCd - dt);
+  if (k('Space') || mouseFire || pad.fire) fire(p, dt); else p.fireCd = Math.max(0, p.fireCd - dt);
   if (p.hp < p.spec.hp * 0.4 && Math.random() < 0.5) spark(p.pos, _u.set(rnd(-5, 5), rnd(-5, 5), rnd(-5, 5)), 0x554433, 1.2);
 }
 
@@ -254,9 +264,13 @@ function updateEnemy(e, dt) {
   w.image(e.pos, pl.pos);
   const fwd = V().copy(Z).applyQuaternion(e.quat), up = w.up(e.pos, V()), alt = w.alt(e.pos);
   const to = V().copy(pl.pos).sub(e.pos), dist = to.length(); to.multiplyScalar(1 / (dist || 1));
-  const des = V(), ai = e.ai; ai.evade -= dt;
+  const des = V(), ai = e.ai; ai.evade -= dt; ai.brk = (ai.brk ?? 0) - dt;
   if (pl.alive && ai.evade <= 0) {
     const lead = dist / e.spec.gun.speed; des.copy(pl.pos).addScaledVector(pl.vel, lead).sub(e.pos).normalize();
+    const pf = _m4.copy(Z).applyQuaternion(pl.quat);
+    if (dist < 650 && pf.dot(to) < -0.96 && fwd.dot(to) < 0.3 && (ai.brk ?? 0) <= 0) {           // player is on our tail: break hard across their nose
+      ai.evade = rnd(1.2, 2.2); ai.brk = rnd(3, 6); _u.crossVectors(pf, up).normalize().multiplyScalar(Math.random() < 0.5 ? 1 : -1); ai.dir.copy(_u).addScaledVector(up, rnd(-0.2, 0.7)).addScaledVector(fwd, 0.3).normalize(); }
+    if (dist > 500 && ai.flank) des.addScaledVector(_u.crossVectors(to, up).normalize(), ai.flank * 0.35).normalize();   // wingmen come in from the side
     if (dist < 170) { ai.evade = rnd(2, 4); ai.dir.set(rnd(-1, 1), rnd(-1, 1), rnd(-1, 1)).addScaledVector(up, 0.6).addScaledVector(to, -0.8).normalize(); }
     des.addScaledVector(up, 0.12 * Math.sin(game.t * 0.7 + ai.jink));
   } else {
@@ -266,7 +280,7 @@ function updateEnemy(e, dt) {
   if (alt < 220) des.addScaledVector(up, (220 - alt) / 70);
   if (alt > w.ceiling * 0.7) des.addScaledVector(up, -(alt - w.ceiling * 0.7) / 150);
   des.normalize();
-  const ang = Math.acos(clamp(fwd.dot(des), -1, 1)), maxA = e.spec.pitch * 0.62 * dt;
+  const ang = Math.acos(clamp(fwd.dot(des), -1, 1)), maxA = e.spec.pitch * Math.min(0.9, 0.5 + 0.05 * game.wave) * dt;
   let turn = V();
   if (ang > 1e-3) { turn.crossVectors(fwd, des).normalize(); fwd.applyAxisAngle(turn, Math.min(ang, maxA)).normalize(); }
   // bank into the turn
@@ -288,7 +302,7 @@ function updateBullets(dt) {
     if (!dead && w.alt(b.pos) < 0) { burst(b.pos, 3, 0xffd080, 40, 0.3); dead = true; }
     if (!dead && w.onBullet(b)) { burst(b.pos, 8, 0xffffff, 80, 0.4); dead = true; }
     if (!dead) {
-      if (b.owner === 0) { for (const e of game.enemies) if (e.alive && e.pos.distanceToSquared(b.pos) < 17 * 17) { hitPlane(e, b.dmg); game.score += 5; dead = true; break; } }
+      if (b.owner === 0) { for (const e of game.enemies) if (e.alive && e.pos.distanceToSquared(b.pos) < 17 * 17) { hitPlane(e, b.dmg); game.score += 5; game.hitT = 0.18; dead = true; break; } }
       else if (pl.alive && pl.pos.distanceToSquared(b.pos) < 11 * 11) { hitPlane(pl, b.dmg); dead = true; }
     }
     if (dead) { B[i] = B[B.length - 1]; B.pop(); }
@@ -337,6 +351,11 @@ function drawHud() {
     const fwd = _v.copy(Z).applyQuaternion(p.quat), a = proj(_w.copy(p.pos).addScaledVector(fwd, 700));
     if (a.front) { ctx.strokeStyle = '#7ff'; ctx.beginPath(); ctx.arc(a.x, a.y, 13, 0, 7); ctx.moveTo(a.x - 22, a.y); ctx.lineTo(a.x - 6, a.y); ctx.moveTo(a.x + 6, a.y); ctx.lineTo(a.x + 22, a.y); ctx.moveTo(a.x, a.y - 22); ctx.lineTo(a.x, a.y - 6); ctx.stroke(); }
   }
+  game.hitT = (game.hitT ?? 0) - 1 / 60;
+  if (game.hitT > 0) { ctx.strokeStyle = '#fff'; ctx.beginPath(); for (const [a, b] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) { ctx.moveTo(W / 2 + a * 8, H / 2 + b * 8); ctx.lineTo(W / 2 + a * 18, H / 2 + b * 18); } ctx.stroke(); }
+  { let ne = null, nd = 1500; for (const e of game.enemies) if (e.alive) { const d = e.pos.distanceTo(p.pos); if (d < nd) { nd = d; ne = e; } }
+    if (ne && p.alive) { const tt = nd / p.spec.gun.speed, a = proj(_w.copy(ne.pos).addScaledVector(ne.vel, tt).addScaledVector(p.vel, -tt));    // where to aim so the shells meet the target
+      if (a.front) { ctx.strokeStyle = '#fa3'; ctx.beginPath(); ctx.arc(a.x, a.y, 6, 0, 7); ctx.moveTo(a.x - 11, a.y); ctx.lineTo(a.x + 11, a.y); ctx.moveTo(a.x, a.y - 11); ctx.lineTo(a.x, a.y + 11); ctx.stroke(); } } }
   for (const e of game.enemies) {
     if (!e.alive) continue; const s = proj(e.pos), d = e.pos.distanceTo(p.pos);
     if (s.front && s.x > 0 && s.x < W && s.y > 0 && s.y < H) {
