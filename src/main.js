@@ -5,11 +5,12 @@ import { UnrealBloomPass } from '../vendor/jsm/postprocessing/UnrealBloomPass.js
 import { OutputPass } from '../vendor/jsm/postprocessing/OutputPass.js';
 import { ShaderPass } from '../vendor/jsm/postprocessing/ShaderPass.js';
 import { PLANES, PLANE_IDS, buildPlane } from './planes.js';
+import { buildParrot } from './company.js';
 import { WORLD_INFO, createWorld, dotTexture, preloadGalaxy } from './worlds.js';
 await preloadGalaxy();
 
 const V = () => new THREE.Vector3();
-const X = new THREE.Vector3(1, 0, 0), Y = new THREE.Vector3(0, 1, 0), Z = new THREE.Vector3(0, 0, 1);
+const _o0 = new THREE.Vector3(), X = new THREE.Vector3(1, 0, 0), Y = new THREE.Vector3(0, 1, 0), Z = new THREE.Vector3(0, 0, 1);
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 const rnd = (a = 1, b) => b === undefined ? Math.random() * a : a + Math.random() * (b - a);
 const _v = V(), _w = V(), _u = V(), _m4 = V(), _q = new THREE.Quaternion(), _m = new THREE.Matrix4();
@@ -147,12 +148,61 @@ function spawnPlayer() {
   camera.position.copy(p.pos).addScaledVector(s.fwd, -60).addScaledVector(_v, 15); camera.up.copy(_v);
   for (let i = 0; i < NF; i++) flow.life[i] = 0;
 }
+// ------------------------------------------------------------ friendly company: two wingmen and a flock of parrots
+const SLOTS = [[-40, 2, 14], [40, 2, 14]], NPARROT = 12;
+const slotPos = (off, out) => out.set(off[0], off[1], off[2]).applyQuaternion(game.player.quat).add(game.player.pos);
+function spawnCompany() {
+  for (const f of game.friends ?? []) removeCraft(f); for (const b of game.parrots ?? []) { scene.remove(b.mesh); b.mesh.traverse(o => { o.geometry?.dispose(); o.material?.dispose?.(); }); }
+  const ids = PLANE_IDS.filter(i => i !== game.planeId);
+  game.friends = SLOTS.map((off, k) => { const f = makeCraft(ids[k % ids.length], false); f.friend = true; f.slot = off; f.callsign = ['RED 2', 'RED 3'][k]; return f; });
+  game.parrots = []; for (let k = 0; k < NPARROT; k++) { const mesh = buildParrot(k); mesh.scale.setScalar(rnd(2.8, 3.8)); scene.add(mesh);
+    game.parrots.push({ mesh, pos: V(), vel: V(), off: [rnd(9, 34) * (k % 2 ? 1 : -1), rnd(-5, 13), rnd(8, 62)], ph: rnd(10), rate: rnd(9, 13) }); }
+  regroup(); for (const f of game.friends) syncMesh(f, 0.016); for (const b of game.parrots) b.mesh.position.copy(b.pos);
+}
+function regroup() {
+  const p = game.player;
+  for (const f of game.friends) { slotPos(f.slot, f.pos); f.quat.copy(p.quat); f.speed = p.speed; f.alive = true; f.mesh.visible = true; }
+  for (const b of game.parrots) { slotPos(b.off, b.pos); b.vel.copy(p.vel); b.mesh.quaternion.copy(p.quat); }
+}
+function updateFriend(f, dt) {
+  const w = game.world, pl = game.player; slotPos(f.slot, _m4);
+  if (f.pos.distanceToSquared(_m4) > 2500 * 2500 || pl.landed) { f.pos.copy(_m4); f.quat.copy(pl.quat); f.speed = pl.speed; if (pl.landed) { f.pos.addScaledVector(w.up(pl.pos, _u), 60); } }
+  const fwd = V().copy(Z).applyQuaternion(f.quat), up = w.up(f.pos, V()), alt = w.alt(f.pos), des = V();
+  let tgt = null, best = 1400 * 1400; for (const e of game.enemies) { const d = e.pos.distanceToSquared(pl.pos); if (e.alive && d < best && e.pos.distanceToSquared(f.pos) > 150 * 150) { best = d; tgt = e; } }
+  let want = pl.speed, dist = 0;
+  if (tgt) { dist = tgt.pos.distanceTo(f.pos); des.copy(tgt.pos).addScaledVector(tgt.vel, dist / f.spec.gun.speed).sub(f.pos).normalize(); want = f.spec.maxSpeed * 0.95; }
+  else { const pf = _u.copy(Z).applyQuaternion(pl.quat), d = _m4.sub(f.pos), ahead = d.dot(pf);                    // hold the formation slot: steer at a point ahead of it, match speed
+    des.copy(d).addScaledVector(pf, 260).normalize(); want = clamp(pl.speed + ahead * 0.6, pl.speed * 0.6, Math.max(pl.speed * 1.5, f.spec.maxSpeed)); }
+  if (alt < 160) des.addScaledVector(up, (160 - alt) / 50); des.normalize();
+  const ang = Math.acos(clamp(fwd.dot(des), -1, 1)), turn = V();
+  if (ang > 1e-3) { turn.crossVectors(fwd, des).normalize(); fwd.applyAxisAngle(turn, Math.min(ang, 1.6 * dt)).normalize(); }
+  const side = V().crossVectors(turn, fwd), upT = tgt || ang > 0.12 ? V().copy(up).addScaledVector(side, clamp(ang * 2.5, 0, 1.6)) : V().copy(Y).applyQuaternion(pl.quat);
+  orient(f, fwd, V().copy(Y).applyQuaternion(f.quat).lerp(upT.normalize(), Math.min(1, dt * 3)).normalize());
+  f.speed += (want - f.speed) * Math.min(1, dt * 2.5); f.thrEff = clamp(f.speed / f.spec.maxSpeed, 0.3, 1);
+  f.vel.copy(fwd).multiplyScalar(f.speed); f.pos.addScaledVector(f.vel, dt);
+  if (w.alt(f.pos) < 2) { slotPos(f.slot, f.pos); f.quat.copy(pl.quat); }
+  if (tgt && dist < 750 && fwd.dot(_u.copy(tgt.pos).sub(f.pos).normalize()) > 0.992) { f.firing = true; fire(f, dt); } else f.fireCd = Math.max(0, f.fireCd - dt);
+}
+function updateParrots(dt) {
+  const pl = game.player, t = game.t;
+  for (const b of game.parrots) {
+    const o = b.off; _m4.set(o[0] + 5 * Math.sin(t * 0.7 + b.ph), o[1] + 3 * Math.sin(t * 1.1 + b.ph * 2), o[2] + 8 * Math.sin(t * 0.45 + b.ph * 3)).applyQuaternion(pl.quat).add(pl.pos);
+    if (b.pos.distanceToSquared(_m4) > 900 * 900) { b.pos.copy(_m4); b.vel.copy(pl.vel); }
+    b.vel.addScaledVector(_u.copy(_m4).sub(b.pos), 6 * dt).addScaledVector(_w.copy(pl.vel).sub(b.vel), 4 * dt); b.pos.addScaledVector(b.vel, dt);
+    if (game.world.alt(b.pos) < 3) { b.pos.addScaledVector(game.world.up(b.pos, _u), 4); }
+    b.mesh.position.copy(b.pos);
+    _u.copy(b.vel).normalize(); _w.copy(Y).applyQuaternion(pl.quat).addScaledVector(_m4.copy(_m4).sub(b.pos).normalize(), 0.25).normalize();
+    _m.lookAt(_o0, _m4.copy(_u).negate(), _w); _q.setFromRotationMatrix(_m); b.mesh.quaternion.slerp(_q, Math.min(1, dt * 6));
+    b.mesh.userData.flap(t + b.ph, b.rate);
+  }
+}
 function teleport() {
   const p = game.player, w = game.world; if (!p?.alive || !game.running) return;
   const s = w.teleport?.(p) ?? w.spawn(); burst(p.pos, 40, 0x88ccff, 120, 0.8);
   p.pos.copy(s.pos); w.up(p.pos, _v); orient(p, s.fwd.clone().normalize(), _v.clone()); p.warpF = 1;
   camera.position.copy(p.pos).addScaledVector(s.fwd, -60).addScaledVector(_v, 15); camera.up.copy(_v);
   for (const e of game.enemies) if (e.alive && e.pos.distanceTo(p.pos) > 9000) e.alive = false;
+  regroup();
   game.say(s.label ? `JUMPED TO ${s.label.toUpperCase()}` : 'TELEPORTED', 3); burst(p.pos, 40, 0x88ccff, 120, 0.8); sfx(880, 0.3, 'sine', 0.12);
 }
 function spawnEnemy() {
@@ -174,7 +224,7 @@ function setWorld(i) {
   for (const e of game.enemies) removeCraft(e); game.enemies.length = 0; game.bullets.length = 0;
   game.worldIdx = i; const w = game.world = createWorld(i); scene.add(w.group);
   scene.fog = new THREE.FogExp2(w.fogColor, w.fogDensity); camera.far = w.far ?? 60000; bloom.strength = w.bloom?.[0] ?? 0.75; bloom.threshold = w.bloom?.[1] ?? 0.35; camera.updateProjectionMatrix(); setEnv(w); scene.background = new THREE.Color(w.fogColor);
-  fx.life.fill(0); spawnPlayer(); game.wave = 0; game.waveTimer = 3; game.say(w.name.toUpperCase(), 4);
+  fx.life.fill(0); spawnPlayer(); spawnCompany(); game.wave = 0; game.waveTimer = 3; game.say(w.name.toUpperCase(), 4);
 }
 
 function fire(c, dt) {
@@ -185,7 +235,7 @@ function fire(c, dt) {
   b.pos.set(port[0] * 1.6, port[1] * 1.6, 9).applyQuaternion(c.quat).add(c.pos);
   b.vel.copy(fwd).add(_w.set(rnd(-1, 1), rnd(-1, 1), rnd(-1, 1)).multiplyScalar(g.spread * (c.hostile ? 2.5 : 1))).normalize().multiplyScalar(g.speed).addScaledVector(fwd, c.speed);
   game.bullets.push(b);
-  if (!c.hostile) sfx(g.dmg > 20 ? 150 : 320, 0.07, 'square', 0.035);
+  if (c === game.player) sfx(g.dmg > 20 ? 150 : 320, 0.07, 'square', 0.035);
 }
 function explode(c) {
   burst(c.pos, 90, 0xffa040, 140, 1.6); burst(c.pos, 50, 0xffffff, 60, 0.6); burst(c.pos, 40, 0xff3020, 220, 1.1);
@@ -412,12 +462,13 @@ function simTick(dt) {
     game.t += dt; game.msgT -= dt;
     updatePlayer(dt);
     for (const e of game.enemies) if (e.alive) updateEnemy(e, dt);
+    for (const f of game.friends) updateFriend(f, dt); updateParrots(dt);
     for (let i = game.enemies.length - 1; i >= 0; i--) if (!game.enemies[i].alive) { removeCraft(game.enemies[i]); game.enemies.splice(i, 1); }
     if (!game.enemies.length) { game.waveTimer -= dt; if (game.waveTimer <= 0 && game.player.alive) { game.wave++; const n = Math.min(2 + game.wave, 8); for (let i = 0; i < n; i++) spawnEnemy(); game.waveTimer = 4; game.say(`WAVE ${game.wave} — ${n} HOSTILES INBOUND`); } }
     if (game.world.warp) for (const e of game.enemies) if (e.alive && e.pos.distanceTo(game.player.pos) > 9000) e.alive = false;
     game.world.update(dt, game.t, game);
     updateBullets(dt); updateFx(dt); updateFlow(dt);
-    syncMesh(game.player, dt); for (const e of game.enemies) syncMesh(e, dt);
+    syncMesh(game.player, dt); for (const e of game.enemies) syncMesh(e, dt); for (const f of game.friends) syncMesh(f, dt);
 }
 game.simulate = (secs, onStep) => { for (let t = 0; t < secs; t += 1 / 60) { simTick(1 / 60); onStep?.(); } for (let i = 0; i < 30; i++) updateCamera(0.1); };
 function frame(now) {

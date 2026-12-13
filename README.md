@@ -29,3 +29,9 @@ The Milky Way mode reaches past the Galaxy to its satellites, the Local Group (A
 - The Local Bubble is drawn as an irregular cavity with its chimney toward the halo and its tunnels (the Mirzam / Beta Canis Majoris tunnel, Lupus, Pavo, Centaurus). Its shape is a sketch from published descriptions, not the measured dust map.
 - `data/local.js` (built by `tools/build_local.py`): 117 bright and nearby stars with position, parallax distance and spectral type from SIMBAD.
 - OB associations and nearby moving groups in `data/features.js` are hand-entered approximate positions.
+
+## Company and in-disc sky
+
+Two friendly wingmen (other aircraft types) hold formation on the player and engage hostiles near the player; they cannot be shot down. A flock of twelve macaws flies along with the aircraft in every world.
+
+Inside the galactic disc (within about 400 pc of the plane, 5 to 13 kpc from the centre) the sky is the ESO panorama as seen from the Sun, turned so that its bulge faces the Galactic Centre from the player's position. That is exact only near the Sun; elsewhere it is an approximation of how the Milky Way band would look.

@@ -22,7 +22,7 @@ export const WORLD_INFO = [
   { name: 'Kármán Cylinder', desc: 'Inside S¹×S¹: gravity points outward, the far end is the near end. Counter-rotating tornadoes span floor to axis.' },
   { name: 'Metastable Sphere', desc: 'S² tiled by coupled double-well oscillators. Shoot an orb over its barrier to fire a shockwave.' },
   { name: 'Trefoil Tube City', desc: 'A 32 km tube tied in a trefoil knot. City blocks on the inner wall, helical vortex filaments down the bore, pipe bundles outside.' },
-  { name: 'Milky Way', desc: 'Real galactic coordinates: 368 Sharpless / RCW / Gum nebulae from the galaxymap.org catalog plus star systems. Hold Shift to warp.' }
+  { name: 'Milky Way', desc: 'Real galactic coordinates: 368 Sharpless / RCW / Gum nebulae from the galaxymap.org catalog plus star systems. Hold Shift to warp. Two wingmen and a flock of macaws fly with you.' }
 ];
 
 function surfaceMaterial(o) {
@@ -1015,9 +1015,13 @@ function galaxyWorld() {
   };
   w.tick = (dt, t, game) => {
     const p = game.player.pos; for (let i = 0; i < pending.length; i++) if (pending[i].centre.distanceToSquared(p) < 6e8) { pending.splice(i, 1)[0].build(); break; }
-    const near = pano ? 1 - THREE.MathUtils.smoothstep(p.length() / PC, 300, 2500) : 0;       // 1 in the solar neighbourhood, where the real sky panorama is valid
-    if (pano) { pano.position.copy(p); pano.visible = near > 0.01; pano.material.uniforms.uFade.value = near; }
-    const dGC = Math.hypot(p.x - R0, p.y, p.z), far2 = Math.min(1, (9e4 / dGC) ** 2);
+    // The real sky panorama is exact near the Sun. Elsewhere inside the disc it is turned so its bulge faces the Galactic Centre from where you are:
+    // the sky from any point of the thin disc is a similar band with the bulge toward the centre, which is far closer to reality than stacked points.
+    const dGC = Math.hypot(p.x - R0, p.y, p.z), ss = THREE.MathUtils.smoothstep, rGC = Math.hypot(p.x - R0, p.z) / PC;
+    const inDisc = (1 - ss(Math.abs(p.y) / PC, 400, 2200)) * ss(rGC, 2500, 5000) * (1 - ss(rGC, 13000, 18000));
+    const near = pano ? Math.max(1 - ss(p.length() / PC, 300, 2500), inDisc) : 0;
+    if (pano) { pano.position.copy(p); pano.rotation.y = Math.atan2(p.z, R0 - p.x); pano.visible = near > 0.01; pano.material.uniforms.uFade.value = near; }
+    const far2 = Math.min(1, (9e4 / dGC) ** 2);
     for (const [m, base] of PM) m.material.opacity = base * far2 * (m.userData.ov ? (face ? 0.3 : 1) * (1 - 0.8 * near) : 1);     // distant swarms would otherwise pile up into white squares
     w.sky.material.uniforms.uStars.value = (1 - near) * (1 - 0.85 * clamp01((dGC - 3e5) / 5e5));
     dNear = dGC; for (const g of gals) { const dd = g.pos.distanceTo(p); dNear = Math.min(dNear, dd); const k = clamp(g.R / dd * 6, 0.05, 0.85); const ins = clamp01(dd / (g.R * 1.3)); g.pts.material.opacity = k * (0.35 + 0.65 * ins); g.gl.material.opacity = 0.3 * k * ins * ins * ins; }
@@ -1027,7 +1031,7 @@ function galaxyWorld() {
     for (const [g, sp] of spinners) g.rotation.y = t * sp;
     discMat.opacity = (face ? 0.62 : 0.32) * clamp01((Math.abs(p.y) - 1500) / (face ? 12000 : 40000)) * clamp(1.5e6 / dGC, 0.25, 1);
     starField.material.opacity = (face ? 0.22 + 0.33 * clamp01(Math.abs(p.y) / 30000) : 0.85) * clamp(4e4 / dGC, face ? 0.04 : 0.22, 1) * (1 - near);   // edge-on, the stacked points would burn out to a white line
-    for (const o of overlays) if (o.isLine) o.material.opacity = (o.userData.op ??= o.material.opacity) * (o.userData.lb ? clamp01(5000 / p.length()) : 1 - 0.85 * near);
+    for (const o of overlays) if (o.isLine) o.material.opacity = (o.userData.op ??= o.material.opacity) * (o.userData.lb ? clamp01(5000 / p.length()) : 1 - Math.max(0.85 * near, 0.97 * inDisc));
     hazeM.opacity = 0.03 * (1 - 0.85 * near) * Math.max(far2, 0.15); dustM.opacity = 0.6 * (1 - 0.85 * near);   // keep the core from washing out to white in far views
     if (w.note) { game.say(w.note, 2); w.note = null; }
     for (const o of objs) { o.dist = o.pos.distanceTo(p); }
