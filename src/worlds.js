@@ -100,7 +100,7 @@ function skyMesh(a, b, c) {
 
 export const dotTexture = (() => {
   const c = document.createElement('canvas'); c.width = c.height = 64; const x = c.getContext('2d');
-  const g = x.createRadialGradient(32, 32, 0, 32, 32, 32); g.addColorStop(0, '#fff'); g.addColorStop(0.3, 'rgba(255,255,255,.7)'); g.addColorStop(1, 'rgba(255,255,255,0)');
+  const g = x.createRadialGradient(32, 32, 0, 32, 32, 32); for (let i = 0; i <= 16; i++) { const r = i / 16; g.addColorStop(r, `rgba(255,255,255,${(0.75 * Math.exp(-r * r * 9) + 0.25 * Math.exp(-r * r * 60)) * (1 - r * r)})`); }   // gaussian core with a soft halo, like a star image on a sensor
   x.fillStyle = g; x.fillRect(0, 0, 64, 64); return new THREE.CanvasTexture(c);
 })();
 function pointsMat(size, opacity = 0.9) {
@@ -927,7 +927,7 @@ function galaxyWorld() {
     for (let i = 0; i < 11000; i++) { _a.set(gauss(), gauss(), gauss()).normalize(); const r = lbR(_a) * PC;
       _b.copy(_a).multiplyScalar(r * (1 + gauss() * 0.025)); sp.push(_b.x, _b.y, _b.z); c.setHSL(rnd(0.62, 0.72), 0.7, rnd(0.25, 0.5)); sc.push(c.r, c.g, c.b);
       if (i % 4 === 0) { _b.copy(_a).multiplyScalar(r * rnd(1.08, 1.3)); dp.push(_b.x, _b.y, _b.z); const g = rnd(0.03, 0.08); dc.push(g * 1.5, g * 1.15, g); } }
-    const s1 = ptsOf(sp, sc, 55, 0.22, true, THREE.AdditiveBlending, -3), s2 = ptsOf(dp, dc, 190, 0.22, true, THREE.NormalBlending, -4); overlays.push(s1, s2);
+    const s1 = ptsOf(sp, sc, 30, 0.2, true, THREE.AdditiveBlending, -3), s2 = ptsOf(dp, dc, 190, 0.22, true, THREE.NormalBlending, -4); overlays.push(s1, s2);
     { const lm = new THREE.LineBasicMaterial({ color: 0xa890ff, transparent: true, opacity: 0.4, blending: THREE.AdditiveBlending, depthWrite: false, fog: false }), ribs = [];        // contour ribs so the cavity's shape reads
       const sph = (th, ph) => { _a.set(Math.sin(th) * Math.cos(ph), Math.cos(th), Math.sin(th) * Math.sin(ph)); return _a.clone().multiplyScalar(lbR(_a) * PC); };
       for (let k = 1; k < 12; k++) { const pts = []; for (let i = 0; i <= 180; i++) pts.push(sph(k / 12 * Math.PI, i / 180 * TAU)); ribs.push(pts); }
@@ -944,7 +944,7 @@ function galaxyWorld() {
       ['G-Cloud', 315, 0, 22, 8, 0.12, 'Neighbouring cloud that holds Alpha Centauri; the Sun is heading into it. Drawn enlarged.'], ['Local Leo Cold Cloud', 221, 45, 30, 4, 0.58, 'Very cold, thin sheet of gas inside the hot Local Bubble. Drawn enlarged.']]) {
       const pos = gal(l, b, d, V()); objs.push({ name, pos, rad: 150, desc, kind: 'bubble', seen: false, ...lbd(pos) });
       for (let i = 0; i < 220; i++) { _b.set(gauss(), gauss() * 0.5, gauss()).multiplyScalar(r * PC * 0.5).add(pos); c.setHSL(hue + rnd(-0.02, 0.02), 0.6, rnd(0.3, 0.5)); fp2.push(_b.x, _b.y, _b.z); fc2.push(c.r, c.g, c.b); } }
-    overlays.push(ptsOf(fp2, fc2, 45, 0.07, true, THREE.AdditiveBlending, -3)); }
+    overlays.push(ptsOf(fp2, fc2, 28, 0.07, true, THREE.AdditiveBlending, -3)); }
   for (const [name, l, b, d, colr, desc] of X_STARS) {                     // stars nearer than 60 pc are spread over a shell beyond the Sol system, in their true directions and order
     if (objs.some(o => o.name === name || name.startsWith(o.name + ' '))) continue;
     const pos = gal(l, b, d < 60 ? 100 + d * 1.5 : d, V());

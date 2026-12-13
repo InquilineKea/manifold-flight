@@ -24,6 +24,7 @@ const scene = new THREE.Scene();
 const camera = new THREE.PerspectiveCamera(70, 1, 1, 60000);
 scene.add(new THREE.HemisphereLight(0xbfe8ff, 0x402060, 1.5));
 const sun = new THREE.DirectionalLight(0xffffff, 2.2); sun.position.set(0.4, 1, 0.3); scene.add(sun);
+const key = new THREE.DirectionalLight(0xfff2dc, 1.7); scene.add(key, key.target);   // key light that stays above the aircraft and on the camera's side
 const composer = new EffectComposer(renderer);
 composer.addPass(new RenderPass(scene, camera));
 // cap HDR peaks (hundreds of additive sprites stacked on a few pixels) so bloom does not smear them into big squares
@@ -31,6 +32,15 @@ composer.addPass(new ShaderPass({ uniforms: { tDiffuse: { value: null } }, verte
   fragmentShader: 'uniform sampler2D tDiffuse; varying vec2 vUv; void main(){ gl_FragColor = min(texture2D(tDiffuse, vUv), vec4(2.5)); }' }));
 const bloom = new UnrealBloomPass(new THREE.Vector2(1, 1), 0.75, 0.6, 0.35); composer.addPass(bloom);
 composer.addPass(new OutputPass());
+// lens pass: slight chromatic aberration toward the corners, vignette and film grain
+const lens = new ShaderPass({ uniforms: { tDiffuse: { value: null }, uT: { value: 0 } }, vertexShader: 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
+  fragmentShader: `uniform sampler2D tDiffuse; uniform float uT; varying vec2 vUv;
+    float h(vec2 p){ return fract(sin(dot(p, vec2(12.9898, 78.233)) + uT) * 43758.5453); }
+    void main(){ vec2 d = vUv - .5; float r2 = dot(d, d); vec2 o = d * r2 * .012;
+      vec3 c = vec3(texture2D(tDiffuse, vUv + o).r, texture2D(tDiffuse, vUv).g, texture2D(tDiffuse, vUv - o).b);
+      c *= 1. - .55 * smoothstep(.12, .75, r2); c += (h(gl_FragCoord.xy) - .5) * .028 * (1. - .6 * dot(c, vec3(.33)));
+      gl_FragColor = vec4(c, 1.); }` });
+composer.addPass(lens);
 let useBloom = params.get('bloom') !== '0';
 function resize() {
   const w = innerWidth, h = innerHeight;
@@ -334,15 +344,19 @@ function updateCamera(dt) {
     _u.copy(p.pos).addScaledVector(fwd, -30 - p.speed * 0.04).addScaledVector(up, 8);
     camera.position.lerp(_u, 1 - Math.exp(-9 * dt)); camera.up.lerp(up, 1 - Math.exp(-5 * dt)).normalize();
     camera.lookAt(_u.copy(p.pos).addScaledVector(fwd, 90).addScaledVector(up, 4));
+  } else if (game.cam === 2) {            // showcase orbit around the aircraft
+    const a = game.orbitA ?? game.t * 0.3, rt = _u.crossVectors(up, fwd), r = game.orbitR ?? 30;
+    camera.position.copy(p.pos).addScaledVector(fwd, Math.cos(a) * r).addScaledVector(rt, Math.sin(a) * r).addScaledVector(up, game.orbitH ?? 7); camera.up.copy(up); camera.lookAt(p.pos);
   } else {
     camera.position.copy(p.pos).addScaledVector(up, 2.4).addScaledVector(fwd, 1); camera.up.copy(up); camera.lookAt(_u.copy(camera.position).add(fwd));
   }
+  game.world.up(p.pos, _u); key.target.position.copy(p.pos); key.position.copy(camera.position).sub(p.pos).normalize().multiplyScalar(0.7).add(_u).addScaledVector(up, 0.5).add(p.pos);
   game.shake = Math.max(0, game.shake - dt * 2);
   const sh = game.shake * 1.5 + clamp((p.windSpeed - 30) / 150, 0, 0.6);
   if (sh > 0) camera.position.add(_u.set(rnd(-1, 1), rnd(-1, 1), rnd(-1, 1)).multiplyScalar(sh));
   const fov = 68 + 16 * clamp(p.speed / 270, 0, 1.2) + p.boost * 0.15 + 22 * clamp(((p.warpF ?? 1) - 1) / 40, 0, 1);
   if (Math.abs(fov - camera.fov) > 0.05) { camera.fov += (fov - camera.fov) * Math.min(1, dt * 4); camera.updateProjectionMatrix(); }
-  p.mesh.visible = game.cam === 0;
+  p.mesh.visible = game.cam !== 1;
   if (game.world.sky) game.world.sky.position.copy(camera.position);
 }
 
@@ -420,7 +434,7 @@ function frame(now) {
     const a = game.t * 0.25; camera.position.copy(p.pos).addScaledVector(_w, Math.cos(a) * 55).addScaledVector(_u, Math.sin(a) * 55).addScaledVector(_v, 14);
     camera.up.copy(_v); camera.lookAt(p.pos); syncMesh(p, dt); p.mesh.visible = true; if (game.world.sky) game.world.sky.position.copy(camera.position);
   }
-  if (useBloom) composer.render(); else renderer.render(scene, camera);
+  lens.uniforms.uT.value = (performance.now() % 1000) / 37; if (useBloom) composer.render(); else renderer.render(scene, camera);
   drawHud();
 }
 
@@ -440,7 +454,7 @@ addEventListener('keydown', e => {
   if (['Space', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Tab'].includes(e.code)) e.preventDefault();
   if (e.repeat) return; keys.add(e.code);
   if (!game.running) { if (e.code === 'Enter') start(); return; }
-  if (e.code === 'KeyC') game.cam = 1 - game.cam;
+  if (e.code === 'KeyC') game.cam = (game.cam + 1) % 3;
   if (e.code === 'KeyB') { useBloom = !useBloom; slow = -1e9; }
   if (e.code === 'KeyM' || e.code === 'Escape') openMenu();
   if (e.code === 'KeyP') { game.planeId = PLANE_IDS[(PLANE_IDS.indexOf(game.planeId) + 1) % PLANE_IDS.length]; spawnPlayer(); game.say(PLANES[game.planeId].name.toUpperCase()); }
