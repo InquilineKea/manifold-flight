@@ -8,3 +8,10 @@ Worlds: vortex-ring torus (T²), Kármán tornado cylinder (periodic S¹×S¹), 
 Controls: S/W pitch, A/D roll, Q/E rudder, R/F throttle, Space fire, C camera, 1-5 world, Shift warp and T nearby target and Y next landmark, U next planet system, J next famous star, H next black hole, L label mode, O overlay structures on/off (Milky Way; fly into a planet's surface to land, R or S to lift off), G teleport (to target in Milky Way, to start elsewhere), P plane, B bloom, M menu.
 Gamepad: left stick pitch/roll, right stick rudder/throttle, RT or A fire, LT warp, B camera, X next target, Y jump, LB/RB landmark/famous star, Start menu.
 URL params: `?plane=me262&world=0&autostart=1&bloom=0`.
+
+## Image credits
+
+- `assets/milkyway_pano.jpg`: all-sky Milky Way panorama, ESO / S. Brunier ([eso0932a](https://www.eso.org/public/images/eso0932a/)), CC BY 4.0, resized.
+- `assets/milkyway_faceon.jpg`: face-on artist's concept of the Milky Way, NASA / JPL-Caltech / R. Hurt (SSC/Caltech) ([PIA10748](https://photojournal.jpl.nasa.gov/catalog/PIA10748)), resized. It is an illustration based on survey data, not a photograph.
+
+Near the Sun the sky is the real panorama; from outside the disc the galaxy is drawn from the face-on map, which also guides where the procedural stars, gas and dust are placed.

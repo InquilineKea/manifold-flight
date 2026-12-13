@@ -3,8 +3,10 @@ import { EffectComposer } from '../vendor/jsm/postprocessing/EffectComposer.js';
 import { RenderPass } from '../vendor/jsm/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from '../vendor/jsm/postprocessing/UnrealBloomPass.js';
 import { OutputPass } from '../vendor/jsm/postprocessing/OutputPass.js';
+import { ShaderPass } from '../vendor/jsm/postprocessing/ShaderPass.js';
 import { PLANES, PLANE_IDS, buildPlane } from './planes.js';
-import { WORLD_INFO, createWorld, dotTexture } from './worlds.js';
+import { WORLD_INFO, createWorld, dotTexture, preloadGalaxy } from './worlds.js';
+await preloadGalaxy();
 
 const V = () => new THREE.Vector3();
 const X = new THREE.Vector3(1, 0, 0), Y = new THREE.Vector3(0, 1, 0), Z = new THREE.Vector3(0, 0, 1);
@@ -24,6 +26,9 @@ scene.add(new THREE.HemisphereLight(0xbfe8ff, 0x402060, 1.5));
 const sun = new THREE.DirectionalLight(0xffffff, 2.2); sun.position.set(0.4, 1, 0.3); scene.add(sun);
 const composer = new EffectComposer(renderer);
 composer.addPass(new RenderPass(scene, camera));
+// cap HDR peaks (hundreds of additive sprites stacked on a few pixels) so bloom does not smear them into big squares
+composer.addPass(new ShaderPass({ uniforms: { tDiffuse: { value: null } }, vertexShader: 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
+  fragmentShader: 'uniform sampler2D tDiffuse; varying vec2 vUv; void main(){ gl_FragColor = min(texture2D(tDiffuse, vUv), vec4(2.5)); }' }));
 const bloom = new UnrealBloomPass(new THREE.Vector2(1, 1), 0.75, 0.6, 0.35); composer.addPass(bloom);
 composer.addPass(new OutputPass());
 let useBloom = params.get('bloom') !== '0';
@@ -44,7 +49,7 @@ const game = {
   onHop(c) { this.say('BARRIER CROSSED — SHOCKWAVE'); burst(c, 50, 0xffe0a0, 200, 1); sfx(90, 0.6, 'sawtooth', 0.25); },
   damageEnemy(e, d, shock) { hitPlane(e, d, shock); }
 };
-window.game = game; game.teleport = () => teleport();
+window.game = game; game.teleport = () => teleport(); game.look = (x, y, z, tx, ty, tz) => { const p = game.player; p.pos.set(x, y, z); _u.set(tx - x, ty - y, tz - z).normalize(); game.world.up(p.pos, _v); if (Math.abs(_u.dot(_v)) > 0.95) _v.set(1, 0, 0); orient(p, _u.clone(), _v.clone()); camera.position.copy(p.pos).addScaledVector(_u, -60); };
 const keys = new Set(); let mouseFire = false;
 // gamepad: left stick pitch / roll, right stick yaw / throttle, RT or A fire, LT warp, B camera, X next target, Y jump, LB / RB cycle landmarks / famous stars
 const pad = { p: 0, r: 0, y: 0, thr: 0, fire: false, warp: false, prev: [] };
