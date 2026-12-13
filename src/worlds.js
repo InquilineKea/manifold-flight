@@ -1,0 +1,854 @@
+import * as THREE from 'three';
+import { NEBULAE, STARS, CLUSTERS, SYSTEMS, HOLES, FAMOUS } from '../data/galaxy.js';
+
+const V = () => new THREE.Vector3();
+const _a = V(), _b = V(), _c = V(), _d = V(), _e = V(), _f = V();
+const X = new THREE.Vector3(1, 0, 0), Y = new THREE.Vector3(0, 1, 0), Z = new THREE.Vector3(0, 0, 1);
+const TAU = Math.PI * 2;
+const clamp = (v, a, b) => Math.max(a, Math.min(b, v)), clamp01 = v => clamp(v, 0, 1);
+const rnd = (a = 1, b) => b === undefined ? Math.random() * a : a + Math.random() * (b - a);
+
+export const WORLD_INFO = [
+  { name: 'Vortex-Ring Torus', desc: 'A torus T² wrapped in poloidal circulation. Thread the travelling smoke rings for boost and repairs.' },
+  { name: 'Kármán Cylinder', desc: 'Inside S¹×S¹: gravity points outward, the far end is the near end. Counter-rotating tornadoes span floor to axis.' },
+  { name: 'Metastable Sphere', desc: 'S² tiled by coupled double-well oscillators. Shoot an orb over its barrier to fire a shockwave.' },
+  { name: 'Trefoil Tube City', desc: 'A 32 km tube tied in a trefoil knot. City blocks on the inner wall, helical vortex filaments down the bore, pipe bundles outside.' },
+  { name: 'Milky Way', desc: 'Real galactic coordinates: 368 Sharpless / RCW / Gum nebulae from the galaxymap.org catalog plus star systems. Hold Shift to warp.' }
+];
+
+function surfaceMaterial(o) {
+  const osc = []; for (let i = 0; i < 12; i++) osc.push(new THREE.Vector4(0, 1, 0, 0));
+  return new THREE.ShaderMaterial({
+    side: o.side ?? THREE.FrontSide,
+    uniforms: {
+      uTime: { value: 0 }, uMode: { value: o.mode }, uGrid: { value: new THREE.Vector2(...o.grid) },
+      uColA: { value: new THREE.Color(o.colA) }, uColB: { value: new THREE.Color(o.colB) }, uBase: { value: new THREE.Color(o.base) },
+      uFog: { value: new THREE.Color(o.fog) }, uFogD: { value: o.fogD }, uOsc: { value: osc }
+    },
+    vertexShader: `varying vec2 vUv; varying vec3 vW; varying vec3 vN;
+      void main(){ vUv=uv; vec4 w=modelMatrix*vec4(position,1.); vW=w.xyz; vN=normalize(mat3(modelMatrix)*normal); gl_Position=projectionMatrix*viewMatrix*w; }`,
+    fragmentShader: `precision highp float;
+      uniform float uTime; uniform int uMode; uniform vec2 uGrid; uniform vec3 uColA,uColB,uBase,uFog; uniform float uFogD; uniform vec4 uOsc[12];
+      varying vec2 vUv; varying vec3 vW; varying vec3 vN;
+      float grid(vec2 uv,float w){ vec2 fw=fwidth(uv); vec2 g=abs(fract(uv-.5)-.5)/fw; float l=1.-min(min(g.x,g.y)/w,1.); return l*clamp(1.-max(fw.x,fw.y)*2.,0.,1.); }
+      void main(){
+        vec2 uv=vUv*uGrid; vec3 col=uBase; float t=uTime;
+        if(uMode==0){
+          float band=.5+.5*sin(vUv.y*6.2832*18.-t*1.6+sin(vUv.x*6.2832*6.+t*.2)*2.5);
+          col+=mix(uColA,uColB,band)*.16*band*band;
+        } else if(uMode==1){
+          float f=sin(uv.x*.35+t*.4+sin(uv.y*.2)*2.)*sin(uv.y*.3-t*.3);
+          col+=mix(uColA,uColB,.5+.5*f)*.13*(.4+.6*abs(f));
+        } else if(uMode==3){
+          float strip=fract(vUv.y*3.); vec2 id=floor(uv), q=abs(fract(uv)-.5); float m=max(q.x,q.y);
+          float h=fract(sin(dot(id,vec2(12.9898,78.233)))*43758.5453);
+          if(strip>.5){
+            if(m<.45 && min(strip-.5,1.-strip)>.012) discard;
+            col=vec3(.07,.08,.095);
+          } else {
+            float road=smoothstep(.36,.39,m);
+            vec3 block=mix(vec3(.085,.085,.09),vec3(.025,.075,.03),step(.6,h));
+            col=mix(block,vec3(.02,.021,.024),road);
+            float along=q.x>q.y?uv.y:uv.x;
+            col+=vec3(1.,.74,.38)*road*smoothstep(.05,.0,abs(m-.44))*step(.7,fract(along*5.))*.45;
+            col+=vec3(.9,.9,.8)*smoothstep(.012,.0,abs(m-.5))*step(.5,fract(along*9.))*.12;
+          }
+        } else {
+          vec3 n=normalize(vW); float num=0.,den=0.;
+          for(int i=0;i<12;i++){ float w=exp(16.*(dot(n,uOsc[i].xyz)-1.)); num+=w*uOsc[i].w; den+=w; }
+          float f=num/max(den,1e-6); float ph=tanh(3.*f);
+          col+=mix(uColA,uColB,.5+.5*ph)*.1;
+          col+=vec3(1.,.85,.55)*exp(-f*f*70.)*.3;
+          col+=mix(uColA,uColB,.5+.5*ph)*.08*sin(den*18.-t*2.);
+        }
+        if(uMode!=3){
+        float g=grid(uv,1.6)+grid(uv*5.,1.)*.3;
+        col+=mix(uColA,uColB,.5+.5*sin(t*.4+uv.x*.15+uv.y*.1))*g*(uMode==1?.45:1.);
+        vec3 v=normalize(cameraPosition-vW); col+=uColB*pow(1.-abs(dot(v,normalize(vN))),3.)*.25;
+        }
+        float d=length(cameraPosition-vW); col=mix(col,uFog,1.-exp(-d*uFogD));
+        gl_FragColor=vec4(col,1.);
+      }`
+  });
+}
+
+function skyMesh(a, b, c) {
+  const m = new THREE.ShaderMaterial({
+    side: THREE.BackSide, depthWrite: false, fog: false,
+    uniforms: { uTime: { value: 0 }, uA: { value: new THREE.Color(a) }, uB: { value: new THREE.Color(b) }, uC: { value: new THREE.Color(c) } },
+    vertexShader: `varying vec3 vD; void main(){ vD=position; gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.); }`,
+    fragmentShader: `precision highp float; uniform float uTime; uniform vec3 uA,uB,uC; varying vec3 vD;
+      float hash(vec3 p){ return fract(sin(dot(p,vec3(127.1,311.7,74.7)))*43758.5453); }
+      void main(){ vec3 d=normalize(vD); vec3 col=mix(uA,uB,d.y*.5+.5);
+        float n=sin(d.x*4.+uTime*.05+sin(d.z*3.)*2.)*sin(d.y*5.-uTime*.03+sin(d.x*2.)*2.)*sin(d.z*3.+uTime*.04);
+        col+=uC*smoothstep(.05,.9,n*.5+.5)*.35;
+        vec3 c=floor(d*380.); float s=hash(c); col+=vec3(step(.9975,s))*(.45+.4*sin(uTime*2.+s*90.));
+        gl_FragColor=vec4(col,1.); }`
+  });
+  const mesh = new THREE.Mesh(new THREE.SphereGeometry(30000, 32, 16), m); mesh.frustumCulled = false; mesh.renderOrder = -10;
+  return mesh;
+}
+
+export const dotTexture = (() => {
+  const c = document.createElement('canvas'); c.width = c.height = 64; const x = c.getContext('2d');
+  const g = x.createRadialGradient(32, 32, 0, 32, 32, 32); g.addColorStop(0, '#fff'); g.addColorStop(0.3, 'rgba(255,255,255,.7)'); g.addColorStop(1, 'rgba(255,255,255,0)');
+  x.fillStyle = g; x.fillRect(0, 0, 64, 64); return new THREE.CanvasTexture(c);
+})();
+function pointsMat(size, opacity = 0.9) {
+  return new THREE.PointsMaterial({ size, map: dotTexture, vertexColors: true, transparent: true, opacity, blending: THREE.AdditiveBlending, depthWrite: false, sizeAttenuation: true });
+}
+
+function base(i, o) {
+  const w = {
+    index: i, ...WORLD_INFO[i], group: new THREE.Group(), t: 0, sky: null, mats: [],
+    image(p) { return p; }, wrap() { return 0; }, onBullet() { return false; }, tick() {},
+    update(dt, t, game) { this.t = t; for (const m of this.mats) m.uniforms.uTime.value = t; if (this.sky) this.sky.material.uniforms.uTime.value = t; this.tick(dt, t, game); },
+    randomPoint(out, ref, rad, lo = 60, hi) {
+      hi = hi ?? this.ceiling * 0.6;
+      for (let k = 0; k < 30; k++) {
+        out.set(rnd(-1, 1), rnd(-1, 1), rnd(-1, 1)); if (out.lengthSq() > 1) continue;
+        out.multiplyScalar(rad).add(ref); const a = this.alt(out); if (a > lo && a < hi) return out;
+      }
+      return out.copy(ref);
+    },
+    dispose() { this.group.traverse(o => { o.geometry?.dispose(); if (o.material) (Array.isArray(o.material) ? o.material : [o.material]).forEach(m => m.dispose()); }); },
+    ...o
+  };
+  return w;
+}
+
+// ---------------------------------------------------------------- torus
+function torusWorld() {
+  const R = 2600, r = 800, A = 170, CORE = 45, GAM = 12000;
+  const w = base(0, { ceiling: 1700, fogColor: 0x070418, fogDensity: 0.00016, colA: new THREE.Color(0x00e5ff), colB: new THREE.Color(0xff3df2) });
+  const mat = surfaceMaterial({ mode: 0, grid: [160, 50], colA: 0x00e5ff, colB: 0xff3df2, base: 0x04050e, fog: w.fogColor, fogD: w.fogDensity });
+  w.mats.push(mat);
+  const geo = new THREE.TorusGeometry(R, r, 96, 320); geo.rotateX(Math.PI / 2);
+  w.group.add(new THREE.Mesh(geo, mat));
+  w.sky = skyMesh(0x02010a, 0x140a3a, 0x6a1fa8); w.group.add(w.sky);
+  // crystal spires
+  const N = 1400, cg = new THREE.ConeGeometry(7, 1, 5); cg.translate(0, 0.5, 0);
+  const spires = new THREE.InstancedMesh(cg, new THREE.MeshStandardMaterial({ color: 0x223355, emissive: 0x1a6a9a, emissiveIntensity: 0.9, roughness: 0.3, metalness: 0.6 }), N);
+  const o = new THREE.Object3D();
+  for (let i = 0; i < N; i++) {
+    const ph = rnd(TAU), th = rnd(TAU);
+    _a.set(Math.cos(ph), 0, Math.sin(ph)); _b.copy(_a).multiplyScalar(Math.cos(th)).addScaledVector(Y, Math.sin(th));
+    o.position.copy(_a).multiplyScalar(R).addScaledVector(_b, r - 1); o.quaternion.setFromUnitVectors(Y, _b);
+    const s = rnd(0.6, 1.8); o.scale.set(s, rnd(15, 60), s); o.updateMatrix(); spires.setMatrixAt(i, o.matrix);
+  }
+  w.group.add(spires);
+  // travelling vortex rings
+  const NP = 260, rings = [];
+  const tg = new THREE.TorusGeometry(A, 5, 10, 72);
+  for (let i = 0; i < 10; i++) {
+    const g = new THREE.Group();
+    const col = new THREE.Color().setHSL(0.5 + 0.35 * (i % 2) + rnd(0.05), 1, 0.6);
+    g.add(new THREE.Mesh(tg, new THREE.MeshBasicMaterial({ color: col })));
+    const pos = new Float32Array(NP * 3), cols = new Float32Array(NP * 3), par = [];
+    for (let k = 0; k < NP; k++) { par.push([rnd(TAU), rnd(TAU), rnd(18, 75), rnd(0.8, 2.2)]); const c = col.clone().offsetHSL(rnd(-0.05, 0.05), 0, rnd(-0.2, 0.2)); cols.set([c.r, c.g, c.b], k * 3); }
+    const pg = new THREE.BufferGeometry(); pg.setAttribute('position', new THREE.BufferAttribute(pos, 3)); pg.setAttribute('color', new THREE.BufferAttribute(cols, 3));
+    const pts = new THREE.Points(pg, pointsMat(9)); pts.frustumCulled = false; g.add(pts);
+    w.group.add(g);
+    const dir = i % 2 ? -1 : 1;
+    rings.push({ g, pg, par, phi: i / 10 * TAU, theta: rnd(-0.6, Math.PI + 0.6), h: rnd(200, 520), om: dir * rnd(0.008, 0.016), c: V(), n: V(), pz: null });
+  }
+  const place = rg => {
+    _a.set(Math.cos(rg.phi), 0, Math.sin(rg.phi)); _b.copy(_a).multiplyScalar(Math.cos(rg.theta)).addScaledVector(Y, Math.sin(rg.theta));
+    rg.c.copy(_a).multiplyScalar(R).addScaledVector(_b, r + rg.h);
+    rg.n.set(-Math.sin(rg.phi), 0, Math.cos(rg.phi)).multiplyScalar(Math.sign(rg.om));
+    rg.g.position.copy(rg.c); rg.g.quaternion.setFromUnitVectors(Z, rg.n);
+  };
+  rings.forEach(place);
+  w.rings = rings;
+  const core = (p, out) => { const l = Math.hypot(p.x, p.z) || 1e-6; return out.set(p.x / l * R, 0, p.z / l * R); };
+  w.alt = p => { core(p, _a); return p.distanceTo(_a) - r; };
+  w.up = (p, out) => { core(p, _a); return out.copy(p).sub(_a).normalize(); };
+  w.wind = (p, out) => {
+    const l = Math.hypot(p.x, p.z) || 1e-6, cx = p.x / l, cz = p.z / l;
+    _a.set(p.x - cx * R, p.y, p.z - cz * R); const rho = _a.length() || 1e-6; _a.multiplyScalar(1 / rho);
+    _b.set(-cz, 0, cx);                         // toroidal tangent
+    out.crossVectors(_b, _a).multiplyScalar(26 * r / Math.max(rho, r * 0.8));
+    out.addScaledVector(_b, 9 * Math.sin(3 * Math.atan2(p.z, p.x) + w.t * 0.1));
+    for (const rg of rings) {
+      _c.copy(p).sub(rg.c); const d2 = _c.lengthSq(); if (d2 > A * A * 9) continue;
+      const z = _c.dot(rg.n); _d.copy(_c).addScaledVector(rg.n, -z); const rr = _d.length() || 1e-6; _d.multiplyScalar(1 / rr); // e-hat
+      _e.copy(_d).multiplyScalar(-A).add(_c);                       // from core point to p
+      _f.crossVectors(rg.n, _d);                                    // ring tangent
+      _f.cross(_e).multiplyScalar(GAM / (_e.lengthSq() + CORE * CORE));
+      out.add(_f);
+    }
+    return out;
+  };
+  w.spawn = () => ({ pos: new THREE.Vector3(R, r + 320, 0), fwd: new THREE.Vector3(0, 0, 1) });
+  w.tick = (dt, t, game) => {
+    for (const rg of rings) {
+      rg.phi += rg.om * dt; place(rg);
+      const a = rg.pg.attributes.position.array;
+      for (let k = 0; k < NP; k++) {
+        const q = rg.par[k]; q[1] -= q[3] * dt * 60 / q[2];
+        const rad = A + q[2] * Math.cos(q[1]);
+        a[k * 3] = rad * Math.cos(q[0]); a[k * 3 + 1] = rad * Math.sin(q[0]); a[k * 3 + 2] = q[2] * Math.sin(q[1]);
+      }
+      rg.pg.attributes.position.needsUpdate = true;
+      const pl = game.player;
+      if (pl.alive) {
+        _c.copy(pl.pos).sub(rg.c); const z = _c.dot(rg.n), rad = Math.sqrt(Math.max(0, _c.lengthSq() - z * z));
+        if (rg.pz !== null && rg.pz * z < 0 && rad < A && Math.abs(z) < 90) game.threadRing(rg.c);
+        rg.pz = z;
+      } else rg.pz = null;
+    }
+  };
+  return w;
+}
+
+// ---------------------------------------------------------------- cylinder
+function cylinderWorld() {
+  const RC = 1400, L = 9000, NT = 12, NP = 420;
+  const w = base(1, { ceiling: RC * 0.93, fogColor: 0x021016, fogDensity: 0.00017, colA: new THREE.Color(0x35ffb0), colB: new THREE.Color(0xffa030) });
+  const mat = surfaceMaterial({ mode: 1, grid: [88, 270], colA: 0x35ffb0, colB: 0xffa030, base: 0x020a0c, fog: w.fogColor, fogD: w.fogDensity, side: THREE.BackSide });
+  w.mats.push(mat);
+  const geo = new THREE.CylinderGeometry(RC, RC, 3 * L, 160, 60, true); geo.rotateX(Math.PI / 2);
+  const shell = new THREE.Mesh(geo, mat); shell.frustumCulled = false; w.group.add(shell);
+  const ag = new THREE.CylinderGeometry(14, 14, 3 * L, 12, 1, true); ag.rotateX(Math.PI / 2);
+  w.group.add(new THREE.Mesh(ag, new THREE.MeshBasicMaterial({ color: 0xfff2c0, fog: false })));
+  const wrapd = d => d - L * Math.round(d / L);
+  const coreR = h => 45 + 0.13 * h;
+  const tors = [];
+  for (let i = 0; i < NT; i++) {
+    const g = new THREE.Group(), sign = i % 2 ? -1 : 1;
+    const pos = new Float32Array(NP * 3), cols = new Float32Array(NP * 3), par = [];
+    const c0 = new THREE.Color(sign > 0 ? 0x35ffb0 : 0xffa030);
+    for (let k = 0; k < NP; k++) {
+      par.push([rnd(TAU), Math.pow(rnd(), 1.3) * RC, rnd(0.5, 1.7), rnd(8, 60)]);
+      const c = c0.clone().offsetHSL(rnd(-0.06, 0.06), 0, rnd(-0.25, 0.15)); cols.set([c.r, c.g, c.b], k * 3);
+    }
+    const pg = new THREE.BufferGeometry(); pg.setAttribute('position', new THREE.BufferAttribute(pos, 3)); pg.setAttribute('color', new THREE.BufferAttribute(cols, 3));
+    const pts = new THREE.Points(pg, pointsMat(11)); pts.frustumCulled = false; g.add(pts);
+    const fg = new THREE.CylinderGeometry(coreR(RC) * 0.5, coreR(0) * 0.5, RC, 20, 1, true); fg.translate(0, RC / 2, 0);
+    g.add(new THREE.Mesh(fg, new THREE.MeshBasicMaterial({ color: c0, transparent: true, opacity: 0.07, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide })));
+    w.group.add(g);
+    tors.push({ g, pg, par, sign, th: rnd(TAU), z: -L / 2 + (i + 0.5) * L / NT + rnd(-150, 150), oth: sign * rnd(0.01, 0.03), vz: rnd(-12, 12), e: V() });
+  }
+  w.alt = p => RC - Math.hypot(p.x, p.y);
+  w.up = (p, out) => { const l = Math.hypot(p.x, p.y); return l < 1 ? out.set(0, 1, 0) : out.set(-p.x / l, -p.y / l, 0); };
+  w.wrap = p => { const d = -L * Math.round(p.z / L); p.z += d; return d; };
+  w.image = (p, ref) => { p.z = ref.z + wrapd(p.z - ref.z); return p; };
+  w.wind = (p, out) => {
+    const l = Math.hypot(p.x, p.y) || 1e-6;
+    out.set(-p.y / l, p.x / l, 0).multiplyScalar(14 * l / RC);    // slow solid-body swirl about the axis
+    for (const T of tors) {
+      const dz = wrapd(p.z - T.z); if (Math.abs(dz) > 700) continue;
+      const along = p.x * T.e.x + p.y * T.e.y, h = RC - along; if (h < -50) continue;
+      _a.set(p.x - along * T.e.x, p.y - along * T.e.y, dz); const s = _a.length() || 1e-6, a = coreR(h);
+      if (s > 700) continue;
+      const v = T.sign * 6500 / s * (1 - Math.exp(-s * s / (a * a)));
+      _b.set(-T.e.x, -T.e.y, 0); _c.crossVectors(_b, _a).multiplyScalar(v / s); out.add(_c);
+      out.addScaledVector(_b, 45 * Math.exp(-s * s / (4 * a * a)));           // updraft
+      out.addScaledVector(_a, -12 / s * Math.exp(-s * s / (16 * a * a)));     // inflow
+    }
+    return out;
+  };
+  w.spawn = () => ({ pos: new THREE.Vector3(0, -RC + 380, 0), fwd: new THREE.Vector3(0, 0, 1) });
+  w.tick = (dt, t, game) => {
+    for (const T of tors) {
+      T.th += T.oth * dt; T.z = wrapd(T.z + T.vz * dt);
+      T.e.set(Math.cos(T.th), Math.sin(T.th), 0);
+      T.g.position.set(T.e.x * RC, T.e.y * RC, game.player.pos.z + wrapd(T.z - game.player.pos.z));
+      _a.copy(T.e).negate(); T.g.quaternion.setFromUnitVectors(Y, _a);
+      const a = T.pg.attributes.position.array;
+      for (let k = 0; k < NP; k++) {
+        const q = T.par[k]; const cr = coreR(q[1]), rad = cr * q[2];
+        const v = 6500 / rad * (1 - Math.exp(-q[2] * q[2]));
+        q[0] -= T.sign * v / rad * dt; q[1] += q[3] * dt; if (q[1] > RC) q[1] = 0;
+        a[k * 3] = rad * Math.cos(q[0]); a[k * 3 + 1] = q[1]; a[k * 3 + 2] = rad * Math.sin(q[0]);
+      }
+      T.pg.attributes.position.needsUpdate = true;
+    }
+  };
+  return w;
+}
+
+// ---------------------------------------------------------------- sphere
+function sphereWorld() {
+  const RS = 2000, K = 12, H = 340, WX = 230, VS = 420;
+  const w = base(2, { ceiling: 1500, fogColor: 0x0a0312, fogDensity: 0.00016, colA: new THREE.Color(0x2fd0ff), colB: new THREE.Color(0xff3a8a) });
+  const mat = surfaceMaterial({ mode: 2, grid: [72, 36], colA: 0x2fd0ff, colB: 0xff3a8a, base: 0x05030a, fog: w.fogColor, fogD: w.fogDensity });
+  w.mats.push(mat);
+  w.group.add(new THREE.Mesh(new THREE.SphereGeometry(RS, 128, 64), mat));
+  w.sky = skyMesh(0x03010a, 0x1a0624, 0xa8401f); w.group.add(w.sky);
+  const pot = x => x * x * x * x / 4 - x * x / 2;
+  const railPts = []; for (let i = 0; i <= 60; i++) { const x = -1.75 + 3.5 * i / 60; railPts.push(new THREE.Vector3(x * WX, H + VS * pot(x), 0)); }
+  const railGeo = new THREE.TubeGeometry(new THREE.CatmullRomCurve3(railPts), 80, 5, 6);
+  const pylon = new THREE.CylinderGeometry(3, 10, H - VS * 0.25, 6); pylon.translate(0, (H - VS * 0.25) / 2, 0);
+  const orbGeo = new THREE.SphereGeometry(30, 20, 14);
+  const oscs = [];
+  for (let i = 0; i < K; i++) {
+    const y = 1 - 2 * (i + 0.5) / K, rr = Math.sqrt(1 - y * y), ph = i * 2.399963;
+    const dir = new THREE.Vector3(Math.cos(ph) * rr, y, Math.sin(ph) * rr);
+    const g = new THREE.Group(); g.position.copy(dir).multiplyScalar(RS);
+    g.quaternion.setFromUnitVectors(Y, dir); g.rotateY(rnd(TAU));
+    g.add(new THREE.Mesh(railGeo, new THREE.MeshBasicMaterial({ color: 0xffe2a0 })));
+    for (const sx of [-1, 1]) { const p = new THREE.Mesh(pylon, new THREE.MeshStandardMaterial({ color: 0x302840, emissive: 0x402060, roughness: 0.4 })); p.position.x = sx * WX; g.add(p); }
+    const orb = new THREE.Mesh(orbGeo, new THREE.MeshBasicMaterial({ color: 0xffffff })); g.add(orb);
+    w.group.add(g); g.updateMatrixWorld(true);
+    const x0 = Math.random() < 0.5 ? -1 : 1;
+    oscs.push({ g, orb, dir, x: x0, v: 0, phase: rnd(TAU), om: rnd(0.8, 1.15), kick: 0, wp: V(), ax: X.clone().applyQuaternion(g.quaternion), nb: [] });
+    mat.uniforms.uOsc.value[i].set(dir.x, dir.y, dir.z, x0);
+  }
+  for (const o of oscs) o.nb = oscs.filter(q => q !== o).sort((a, b) => b.dir.dot(o.dir) - a.dir.dot(o.dir)).slice(0, 3);
+  // coupling lattice
+  const lp = []; for (const o of oscs) for (const n of o.nb) { for (let s = 0; s <= 12; s++) { const a = _a.copy(o.dir).lerp(n.dir, s / 12).normalize().multiplyScalar(RS + H); if (s > 0 && s < 12) lp.push(a.x, a.y, a.z); lp.push(a.x, a.y, a.z); } }
+  const lg = new THREE.BufferGeometry(); lg.setAttribute('position', new THREE.Float32BufferAttribute(lp, 3));
+  const lmat = new THREE.LineBasicMaterial({ color: 0x8050ff, transparent: true, opacity: 0.35, blending: THREE.AdditiveBlending, depthWrite: false });
+  w.group.add(new THREE.LineSegments(lg, lmat));
+  // shockwaves
+  const shocks = [], sg = new THREE.TorusGeometry(1, 0.012, 6, 96), LIFE = 3.2, SPD = 420;
+  const sphG = new THREE.SphereGeometry(1, 32, 16);
+  const fire = (o, byPlayer) => {
+    const col = o.x > 0 ? 0xff3a8a : 0x2fd0ff;
+    const m = new THREE.Mesh(sg, new THREE.MeshBasicMaterial({ color: col, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false }));
+    m.position.copy(o.wp); m.quaternion.setFromUnitVectors(Z, o.dir);
+    const b = new THREE.Mesh(sphG, new THREE.MeshBasicMaterial({ color: col, transparent: true, opacity: 0.1, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide }));
+    b.position.copy(o.wp); w.group.add(m, b);
+    shocks.push({ m, b, pos: o.wp.clone(), age: 0, byPlayer, hit: new Set() });
+  };
+  w.oscs = oscs;
+  w.alt = p => p.length() - RS;
+  w.up = (p, out) => out.copy(p).normalize();
+  w.wind = (p, out) => {
+    out.set(-p.z, 0, p.x).multiplyScalar(18 / RS);                 // zonal jet
+    for (const s of shocks) {
+      _a.copy(p).sub(s.pos); const d = _a.length() || 1e-6, dr = Math.abs(d - s.age * SPD);
+      if (dr < 110) out.addScaledVector(_a, 170 * (1 - dr / 110) * (1 - s.age / LIFE) / d);
+    }
+    return out;
+  };
+  w.onBullet = b => {
+    if (b.owner !== 0) return false;
+    for (const o of oscs) if (b.pos.distanceToSquared(o.wp) < 45 * 45) {
+      const s = Math.sign(b.vel.dot(o.ax)) || 1; o.v += 1.1 * s; o.kick = 4; return true;
+    }
+    return false;
+  };
+  w.spawn = () => ({ pos: new THREE.Vector3(0, RS + 380, 0), fwd: new THREE.Vector3(0, 0, 1) });
+  w.tick = (dt, t, game) => {
+    const h = Math.max(0.004, Math.min(dt, 0.033)) * 1.3;
+    for (const o of oscs) {
+      let cpl = 0; for (const n of o.nb) cpl += n.x - o.x;
+      const acc = -0.28 * o.v + o.x - o.x * o.x * o.x + 0.27 * Math.cos(o.om * t * 1.3 + o.phase) + 0.07 * cpl + 0.9 * (Math.random() - 0.5) / Math.sqrt(h) * 0.35;
+      const px = o.x; o.v += acc * h; o.x += o.v * h; o.x = Math.max(-1.74, Math.min(1.74, o.x)); o.kick = Math.max(0, o.kick - dt);
+      o.orb.position.set(o.x * WX, H + VS * pot(o.x) + 30, 0);
+      o.wp.copy(o.orb.position).applyMatrix4(o.g.matrixWorld);
+      const ph = Math.tanh(3 * o.x);
+      o.orb.material.color.copy(w.colA).lerp(w.colB, 0.5 + 0.5 * ph).lerp(_white, Math.exp(-o.x * o.x * 8));
+      o.orb.scale.setScalar(1 + (o.kick > 0 ? 0.25 * Math.sin(t * 20) : 0));
+      if (px * o.x < 0) { fire(o, o.kick > 0); if (o.kick > 0) game.onHop(o.wp); }
+    }
+    for (let i = 0; i < K; i++) mat.uniforms.uOsc.value[i].w = oscs[i].x;
+    lmat.opacity = 0.25 + 0.15 * Math.sin(t * 2);
+    for (let i = shocks.length - 1; i >= 0; i--) {
+      const s = shocks[i]; s.age += dt; const rr = s.age * SPD, f = 1 - s.age / LIFE;
+      s.m.scale.setScalar(rr); s.b.scale.setScalar(rr); s.m.material.opacity = f; s.b.material.opacity = 0.12 * f;
+      if (s.byPlayer) for (const e of game.enemies) if (e.alive && !s.hit.has(e) && e.pos.distanceTo(s.pos) < rr) { s.hit.add(e); game.damageEnemy(e, 60 * f + 15, true); }
+      if (s.age > LIFE) { w.group.remove(s.m, s.b); s.m.material.dispose(); s.b.material.dispose(); shocks.splice(i, 1); }
+    }
+  };
+  return w;
+}
+const _white = new THREE.Color(0xffffff);
+
+// ---------------------------------------------------------------- shared: buildings
+const windowTexture = (() => {
+  const c = document.createElement('canvas'); c.width = 64; c.height = 128; const x = c.getContext('2d');
+  x.fillStyle = '#2b2f36'; x.fillRect(0, 0, 64, 128);
+  for (let j = 0; j < 20; j++) for (let i = 0; i < 8; i++) {
+    const lit = Math.random(); x.fillStyle = lit > 0.62 ? `hsl(${38 + Math.random() * 18},${60 + Math.random() * 30}%,${55 + Math.random() * 25}%)` : lit > 0.5 ? '#9fc4e8' : '#11161d';
+    x.fillRect(i * 8 + 1.5, j * 6.4 + 1.5, 5, 3.6);
+  }
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4; return t;
+})();
+function buildingMesh(n) {
+  const g = new THREE.BoxGeometry(1, 1, 1);
+  const side = new THREE.MeshStandardMaterial({ map: windowTexture, emissiveMap: windowTexture, emissive: 0xffffff, emissiveIntensity: 0.4, roughness: 0.45, metalness: 0.35 });
+  const roof = new THREE.MeshStandardMaterial({ color: 0x23262b, roughness: 0.9 });
+  const m = new THREE.InstancedMesh(g, [side, side, roof, roof, side, side], n); m.frustumCulled = false; return m;
+}
+const hash2 = (a, b) => { const s = Math.sin(a * 127.1 + b * 311.7) * 43758.5453; return s - Math.floor(s); };
+
+// ---------------------------------------------------------------- knotted tube city
+class Trefoil extends THREE.Curve {
+  constructor(s) { super(); this.s = s; this.arcLengthDivisions = 4000; }
+  getPoint(t, o = new THREE.Vector3()) { const a = t * TAU; return o.set(Math.sin(a) + 2 * Math.sin(2 * a), -1.5 * Math.sin(3 * a), Math.cos(a) - 2 * Math.cos(2 * a)).multiplyScalar(this.s); }
+}
+function tubeWorld() {
+  const S = 1000, RT = 420, M = 1200, NA = 42, NU = M / 2, RHO = 0.48 * RT, NFIL = 3, TURNS = 26, GAM = 3200, CORE = 38;
+  const w = base(3, { spawnAlong: true, ceiling: RT * 0.93, bloom: [0.35, 0.8], fogColor: 0x070d18, fogDensity: 0.00011, colA: new THREE.Color(0x1c4660), colB: new THREE.Color(0x5a3c20) });
+  const curve = new Trefoil(S), fr = curve.computeFrenetFrames(M, true), P = curve.getSpacedPoints(M), Tn = fr.tangents, Nn = fr.normals, Bn = fr.binormals;
+  const LEN = curve.getLength(), DS = LEN / M;
+  const mat = surfaceMaterial({ mode: 3, grid: [NU, NA], colA: 0x7fd8ff, colB: 0xffb060, base: 0x000000, fog: w.fogColor, fogD: w.fogDensity, side: THREE.DoubleSide });
+  w.mats.push(mat);
+  const shell = new THREE.Mesh(new THREE.TubeGeometry(curve, M, RT, 84, true), mat); shell.frustumCulled = false; w.group.add(shell);
+  w.sky = skyMesh(0x02040a, 0x0b1a30, 0x1a3c66); w.group.add(w.sky);
+  // nearest point on the centreline
+  const near = { i: 0, f: 0, d: 0, c: V() };
+  const nearest = p => {
+    let bi = 0, bd = 1e30;
+    for (let i = 0; i < M; i += 12) { const q = P[i], d = (q.x - p.x) ** 2 + (q.y - p.y) ** 2 + (q.z - p.z) ** 2; if (d < bd) { bd = d; bi = i; } }
+    let ci = bi;
+    for (let k = -11; k <= 11; k++) { const i = (bi + k + M) % M, q = P[i], d = (q.x - p.x) ** 2 + (q.y - p.y) ** 2 + (q.z - p.z) ** 2; if (d < bd) { bd = d; ci = i; } }
+    let best = 1e30;
+    for (const i0 of [(ci - 1 + M) % M, ci]) {
+      const a = P[i0], b = P[(i0 + 1) % M], ex = b.x - a.x, ey = b.y - a.y, ez = b.z - a.z;
+      let t = ((p.x - a.x) * ex + (p.y - a.y) * ey + (p.z - a.z) * ez) / (ex * ex + ey * ey + ez * ez); t = t < 0 ? 0 : t > 1 ? 1 : t;
+      const cx = a.x + ex * t, cy = a.y + ey * t, cz = a.z + ez * t, d = (p.x - cx) ** 2 + (p.y - cy) ** 2 + (p.z - cz) ** 2;
+      if (d < best) { best = d; near.i = i0; near.f = t; near.c.set(cx, cy, cz); }
+    }
+    near.d = Math.sqrt(best); return near;
+  };
+  const radial = (i, v, out) => out.copy(Nn[i]).multiplyScalar(-Math.cos(v)).addScaledVector(Bn[i], Math.sin(v));   // matches TubeGeometry
+  // city: three land strips alternate with three glazed strips around the tube
+  const H = new Float32Array(NU * NA); let nb = 0;
+  for (let iu = 0; iu < NU; iu++) for (let ia = 0; ia < NA; ia++) {
+    const st = ((ia + 0.5) / NA * 3) % 1; if (st < 0.05 || st > 0.45) continue;
+    const district = Math.sin(iu * 0.09) * Math.sin(ia * 0.6 + iu * 0.031) + 0.35 * Math.sin(iu * 0.37 + ia);
+    if (district < 0.12 || iu % 7 === 0 || hash2(iu, ia) < 0.25) continue;
+    const r = hash2(ia + 3.3, iu + 1.7); H[iu * NA + ia] = 18 + 60 * r + 190 * Math.pow(hash2(iu * 1.3, ia * 2.1), 5) * Math.min(1, district * 2.5); nb++;
+  }
+  const city = buildingMesh(nb), o = new THREE.Object3D(), col = new THREE.Color(); let k = 0;
+  for (let iu = 0; iu < NU; iu++) for (let ia = 0; ia < NA; ia++) {
+    const h = H[iu * NA + ia]; if (!h) continue; const i = 2 * iu + 1;
+    radial(i, (ia + 0.5) / NA * TAU, _a); _b.copy(_a).negate(); _c.crossVectors(Tn[i], _b).normalize(); _d.crossVectors(_b, _c);
+    o.position.copy(P[i]).addScaledVector(_a, RT - h / 2); o.quaternion.setFromRotationMatrix(new THREE.Matrix4().makeBasis(_d, _b, _c));
+    const arc = TAU * (RT - h) / NA; o.scale.set(DS * 2 * 0.6, h, arc * 0.6); o.updateMatrix(); city.setMatrixAt(k, o.matrix);
+    const r = hash2(iu + 9, ia + 4); city.setColorAt(k++, col.setHSL(0.08 + 0.5 * (r > 0.7 ? 1 : 0) + 0.04 * r, 0.12 + 0.2 * r, 0.55 + 0.3 * hash2(ia, iu + 5)));
+  }
+  w.group.add(city);
+  // helical vortex filaments inside, pipe bundles outside
+  const helix = (rho, turns, ph, step) => { const pts = []; for (let i = 0; i < M; i += step) pts.push(radial(i, turns * TAU * i / M + ph, V()).multiplyScalar(rho).add(P[i])); return new THREE.CatmullRomCurve3(pts, true); };
+  const filCol = [0x66e0ff, 0xffa040, 0xc890ff];
+  for (let f = 0; f < NFIL; f++) {
+    const c = helix(RHO, TURNS, f * TAU / NFIL, 2);
+    w.group.add(new THREE.Mesh(new THREE.TubeGeometry(c, 2400, 5, 6, true), new THREE.MeshBasicMaterial({ color: new THREE.Color(filCol[f]).multiplyScalar(0.7) })));
+    w.group.add(new THREE.Mesh(new THREE.TubeGeometry(c, 1200, 26, 8, true), new THREE.MeshBasicMaterial({ color: filCol[f], transparent: true, opacity: 0.03, blending: THREE.AdditiveBlending, depthWrite: false })));
+  }
+  const pipeMat = new THREE.MeshStandardMaterial({ color: 0x8d949c, roughness: 0.35, metalness: 0.85, emissive: 0x0c1826 });
+  for (let f = 0; f < 5; f++) w.group.add(new THREE.Mesh(new THREE.TubeGeometry(helix(RT + 95 + 22 * (f % 2), -(9 + 4 * f), f * 1.3, 3), 1600, 34 + 9 * (f % 3), 10, true), pipeMat));
+  const ribs = new THREE.InstancedMesh(new THREE.TorusGeometry(RT + 12, 16, 8, 64), pipeMat, M / 20);
+  for (let j = 0; j < M / 20; j++) { o.position.copy(P[j * 20]); o.quaternion.setFromUnitVectors(Z, Tn[j * 20]); o.scale.setScalar(1); o.updateMatrix(); ribs.setMatrixAt(j, o.matrix); }
+  ribs.frustumCulled = false; w.group.add(ribs);
+  // travelling vortex rings to thread
+  const A = 110, rings = [], tg = new THREE.TorusGeometry(A, 4, 8, 56);
+  for (let j = 0; j < 14; j++) {
+    const m = new THREE.Mesh(tg, new THREE.MeshBasicMaterial({ color: filCol[j % 3] })); w.group.add(m);
+    rings.push({ m, u: j / 14 * M, du: (j % 2 ? -1 : 1) * rnd(0.6, 1.6), v: rnd(TAU), rho: rnd(0, 0.35) * RT, c: V(), n: V(), pz: null });
+  }
+  // vortex particles orbiting the filaments near the player
+  const NP = 1500, pos = new Float32Array(NP * 3), cols = new Float32Array(NP * 3), par = [];
+  for (let j = 0; j < NP; j++) { const f = j % NFIL; par.push([rnd(-70, 70), f, rnd(TAU), rnd(8, 95)]); col.set(filCol[f]).offsetHSL(rnd(-0.04, 0.04), 0, rnd(-0.2, 0.1)); cols.set([col.r, col.g, col.b], j * 3); }
+  const pg = new THREE.BufferGeometry(); pg.setAttribute('position', new THREE.BufferAttribute(pos, 3)); pg.setAttribute('color', new THREE.BufferAttribute(cols, 3));
+  const pts = new THREE.Points(pg, pointsMat(6, 0.55)); pts.frustumCulled = false; w.group.add(pts);
+  const filPos = (u, f, out) => { const i = ((Math.round(u) % M) + M) % M; return radial(i, TURNS * TAU * u / M + f * TAU / NFIL, out).multiplyScalar(RHO).add(P[i]); };
+
+  w.alt = p => {
+    const n = nearest(p); let a = RT - n.d;
+    if (a < 260 && a > 0) {
+      const rx = p.x - n.c.x, ry = p.y - n.c.y, rz = p.z - n.c.z, N = Nn[n.i], B = Bn[n.i];
+      let vy = 0.5 - Math.atan2(rx * B.x + ry * B.y + rz * B.z, rx * N.x + ry * N.y + rz * N.z) / TAU; vy -= Math.floor(vy);
+      const fa = vy * NA, fu = (n.i + n.f) / 2, ia = Math.floor(fa) % NA, iu = Math.floor(fu) % NU, h = H[iu * NA + ia];
+      if (h && Math.abs(fa - Math.floor(fa) - 0.5) < 0.33 && Math.abs(fu - Math.floor(fu) - 0.5) < 0.33) a -= h;
+    }
+    return a;
+  };
+  w.up = (p, out) => { const n = nearest(p); return n.d < 1 ? out.copy(Nn[n.i]) : out.copy(n.c).sub(p).divideScalar(n.d); };
+  w.wind = (p, out) => {
+    const n = nearest(p), T = Tn[n.i], q = n.d / RT; out.copy(T).multiplyScalar(22 * Math.max(0, 1 - q * q));        // Poiseuille core flow
+    for (let f = 0; f < NFIL; f++) {
+      filPos(n.i + n.f, f, _a); _b.copy(p).sub(_a); _b.addScaledVector(T, -_b.dot(T)); const s = _b.length() || 1e-6; if (s > 400) continue;
+      const v = (f % 2 ? -1 : 1) * GAM / s * (1 - Math.exp(-s * s / (CORE * CORE)));
+      _c.crossVectors(T, _b).multiplyScalar(v / s); out.add(_c);
+    }
+    return out;
+  };
+  w.randomPoint = (out, ref, rad, lo = 60) => {
+    const u = nearest(ref).i + rnd(-1, 1) * rad / DS, i = ((Math.round(u) % M) + M) % M;
+    for (let t = 0; t < 8; t++) { radial(i, rnd(TAU), out).multiplyScalar(Math.sqrt(rnd()) * (RT - lo - 5)).add(P[i]); if (w.alt(out) > lo) return out; }
+    return out.copy(P[i]);
+  };
+  w.spawn = () => ({ pos: radial(0, TAU / 12, V()).multiplyScalar(RT - 300).add(P[0]), fwd: Tn[0].clone() });
+  w.tick = (dt, t, game) => {
+    const pl = game.player, pu = nearest(pl.pos).i;
+    for (const rg of rings) {
+      rg.u = (rg.u + rg.du * dt + M) % M; const i = Math.floor(rg.u);
+      radial(i, rg.v, rg.c).multiplyScalar(rg.rho).add(P[i]); rg.n.copy(Tn[i]); rg.m.position.copy(rg.c); rg.m.quaternion.setFromUnitVectors(Z, rg.n);
+      if (pl.alive) {
+        _c.copy(pl.pos).sub(rg.c); const z = _c.dot(rg.n), rad = Math.sqrt(Math.max(0, _c.lengthSq() - z * z));
+        if (rg.pz !== null && rg.pz * z < 0 && rad < A && Math.abs(z) < 90) game.threadRing(rg.c);
+        rg.pz = z;
+      } else rg.pz = null;
+    }
+    for (let j = 0; j < NP; j++) {
+      const q = par[j], s = q[3], v = (q[1] % 2 ? -1 : 1) * GAM / s * (1 - Math.exp(-s * s / (CORE * CORE)));
+      q[2] += v / s * dt; q[0] += 0.8 * dt; if (q[0] > 70) q[0] = -70;
+      const u = pu + q[0], i = ((Math.round(u) % M) + M) % M; filPos(u, q[1], _a); radial(i, q[2], _b);
+      pos[j * 3] = _a.x + _b.x * s; pos[j * 3 + 1] = _a.y + _b.y * s; pos[j * 3 + 2] = _a.z + _b.z * s;
+    }
+    pg.attributes.position.needsUpdate = true;
+  };
+  return w;
+}
+
+// ---------------------------------------------------------------- Milky Way (galaxymap.org catalog coordinates)
+function galaxyWorld() {
+  const PC = 10, R0 = 8200 * PC;                 // world units per parsec; Sun–galactic-centre distance
+  const w = base(4, { ceiling: 1e12, far: 4e6, bloom: [0.5, 0.6], warp: 110, fogColor: 0x000003, fogDensity: 1e-8, colA: new THREE.Color(0x8090c0), colB: new THREE.Color(0xc0b0a0) });
+  const gal = (l, b, d, out) => { const L = l * Math.PI / 180, Bq = b * Math.PI / 180; return out.set(Math.cos(Bq) * Math.cos(L), Math.sin(Bq), Math.cos(Bq) * Math.sin(L)).multiplyScalar(d * PC); };
+  w.sky = skyMesh(0x000002, 0x02030a, 0x0a0a1e); w.group.add(w.sky);
+  const ptsOf = (pos, cols, size, opacity, atten, blending = THREE.AdditiveBlending, order = 0) => {
+    const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(new Float32Array(pos), 3)); g.setAttribute('color', new THREE.BufferAttribute(new Float32Array(cols), 3));
+    const m = new THREE.Points(g, new THREE.PointsMaterial({ size, map: dotTexture, vertexColors: true, transparent: true, opacity, blending, depthWrite: false, sizeAttenuation: atten, fog: false }));
+    m.frustumCulled = false; m.renderOrder = order; w.group.add(m); return m;
+  };
+  // Disc model. Arms are log spirals R = Rk * exp(-(beta - bk) * tan(pitch)), beta = galactocentric azimuth from the Sun toward
+  // galactic rotation; reference radii / pitches approximate the maser-parallax fits of Reid et al. 2019, extrapolated beyond the fitted range.
+  const ARMS = [['Scutum-Centaurus Arm', 4910, 23, 14.1, -200, 150, 1], ['Sagittarius-Carina Arm', 6040, 24, 14.0, -250, 120, 0.8], ['Perseus Arm', 8870, 40, 9.5, -260, 160, 1],
+                ['Norma-Outer Arm', 12240, 18, 12.0, -100, 330, 0.8], ['Local Arm (Orion Spur)', 8260, 9, 11.4, -15, 40, 0.35]];
+  const armPt = (A, beta, dr, out) => { const R = clamp(A[1] * Math.exp(-(beta - A[2]) * Math.PI / 180 * Math.tan(A[3] * Math.PI / 180)), 2800, 19000) + dr, q = beta * Math.PI / 180; return out.set(R0 - R * Math.cos(q) * PC, 0, R * Math.sin(q) * PC); };
+  const armPick = () => { let k = rnd() * 3.95; for (const A of ARMS) { if ((k -= A[6]) < 0) return A; } return ARMS[0]; };
+  const BARA = 27 * Math.PI / 180, barX = -Math.cos(BARA), barZ = Math.sin(BARA);   // long bar, near end at positive longitude
+  const gauss = () => (Math.random() + Math.random() + Math.random() + Math.random() - 2) * 0.87;
+  const sp = [], sc = [], c = new THREE.Color();
+  for (let i = 0; i < 150000; i++) {
+    let x, y, z; const k = Math.random();
+    if (k < 0.1) { const a = gauss() * 2000, t = gauss() * 520; x = R0 + (a * barX - t * barZ) * PC; z = (a * barZ + t * barX) * PC; y = gauss() * 300 * PC; c.setHSL(0.09, 0.75, rnd(0.35, 0.7)); }
+    else if (k < 0.18) { x = R0 + gauss() * 900 * PC; z = gauss() * 900 * PC; y = gauss() * 650 * PC; c.setHSL(0.11, 0.7, rnd(0.4, 0.75)); }
+    else if (k < 0.7) { const A = armPick(); armPt(A, rnd(A[4], A[5]), gauss() * 330, _a); x = _a.x + gauss() * 120 * PC; z = _a.z + gauss() * 120 * PC; y = gauss() * 110 * PC; const h = rnd(); c.setHSL(h < 0.18 ? 0.95 : h < 0.8 ? 0.6 : 0.12, 0.6, rnd(0.3, 0.8)); }
+    else if (k < 0.95) { const r = Math.min(-3200 * Math.log(rnd() * rnd() + 1e-9), 21000), a = rnd(TAU); x = R0 + r * Math.cos(a) * PC; z = r * Math.sin(a) * PC; y = gauss() * 300 * PC; c.setHSL(0.1, 0.45, rnd(0.2, 0.5)); }
+    else { const r = 1500 + 38000 * Math.pow(rnd(), 2.5); _a.set(gauss(), gauss(), gauss()).normalize().multiplyScalar(r * PC); x = R0 + _a.x; y = _a.y * 0.8; z = _a.z; c.setHSL(0.08, 0.5, rnd(0.15, 0.4)); }
+    sp.push(x, y, z); sc.push(c.r, c.g, c.b);
+  }
+  ptsOf(sp, sc, 2.2, 0.85, false, THREE.AdditiveBlending, -3);
+  // ridge lines and outlines: arm spines and edges, bar, 3-kpc arms, outer arm, spurs (drawn both in 3D and on the chart)
+  const ridges = [], ARMCOL = ['#ff9a5a', '#ffd24a', '#6fd0ff', '#b890ff', '#7dffb0'];
+  { const along = (A, dr, b0 = A[4], b1 = A[5]) => { const o = []; for (let b = b0; b <= b1; b += 2) o.push(armPt(A, b, dr, V())); return o; };
+    ARMS.forEach((A, i) => { ridges.push({ col: ARMCOL[i], op: 0.85, pts: along(A, 0) }); for (const dr of [-420, 420]) ridges.push({ col: ARMCOL[i], op: 0.25, pts: along(A, dr * (i === 4 ? 0.5 : 1)) }); });
+    const ring = (rx, rz, ang, n = 120) => { const o = []; for (let i = 0; i <= n; i++) { const t = i / n * TAU, a = rx * Math.cos(t), b = rz * Math.sin(t); o.push(V().set(R0 + (a * Math.cos(ang) - b * Math.sin(ang)) * PC, 0, (a * Math.sin(ang) + b * Math.cos(ang)) * PC)); } return o; };
+    const bang = Math.atan2(barZ, barX), seg = (a, b, n = 24) => { const o = []; for (let i = 0; i <= n; i++) o.push(a.clone().lerp(b, i / n)); return o; };
+    ridges.push({ col: '#ffcf90', op: 0.7, pts: ring(5000, 1300, bang), name: 'Galactic Bar (outline)', desc: 'Long bar about 10 kpc end to end, tilted about 27 degrees to the Sun-centre line.' });
+    ridges.push({ col: '#ff7090', op: 0.6, pts: ring(3600, 2500, bang), name: '3-kpc Arms', desc: 'Near and far 3-kpc arms: a ring of gas around the ends of the bar.' });
+    ridges.push({ col: '#ff9a5a', op: 0.6, pts: along(ARMS[0], 0, -292, -200), name: 'Outer Scutum-Centaurus Arm', desc: 'Far outer continuation of the Scutum-Centaurus arm on the other side of the galaxy.' });
+    ridges.push({ col: '#c0ffd8', op: 0.8, pts: seg(gal(75, 2, 1300, V()), gal(122, 6, 2100, V())), name: 'Cepheus Spur', desc: 'Bridge of young stars from the Local Arm toward the Perseus Arm.' });
+    ridges.push({ col: '#fff0a0', op: 0.8, pts: seg(gal(4, -1, 1150, V()), gal(19, 0, 2300, V())), name: 'Sagittarius Spur', desc: 'High-pitch-angle splinter of the Sagittarius-Carina arm through the Lagoon, Trifid, Eagle and Omega nebulae.' });
+    ridges.push({ col: '#556070', op: 0.5, pts: ring(8200, 8200, 0, 180) });                                   // solar circle
+    for (const r of ridges) { const g = new THREE.BufferGeometry().setFromPoints(r.pts), ln = new THREE.Line(g, new THREE.LineBasicMaterial({ color: r.col, transparent: true, opacity: r.op, blending: THREE.AdditiveBlending, depthWrite: false, fog: false })); ln.frustumCulled = false; ln.renderOrder = -2; w.group.add(ln); }
+  }
+  // painted top-down map of the same model: used as a faint glowing disc in the plane and as the HUD chart
+  const MAPS = 46000, mapC = document.createElement('canvas'); mapC.width = mapC.height = 1024;
+  const m2c = (wx, wz) => [512 + (wx - R0) / PC / MAPS * 1024, 512 - wz / PC / MAPS * 1024];
+  { const x = mapC.getContext('2d'); x.fillStyle = '#000'; x.fillRect(0, 0, 1024, 1024); x.globalCompositeOperation = 'lighter';
+    const blob = (px, py, r, col, al) => { const g = x.createRadialGradient(px, py, 0, px, py, r); g.addColorStop(0, col); g.addColorStop(1, 'rgba(0,0,0,0)'); x.globalAlpha = al; x.fillStyle = g; x.fillRect(px - r, py - r, 2 * r, 2 * r); };
+    blob(512, 512, 470, '#6a5a48', 0.5); blob(512, 512, 90, '#ffd9a0', 0.9);
+    for (let i = -40; i <= 40; i++) { const [px, py] = m2c(R0 + i * 100 * barX * PC, i * 100 * barZ * PC); blob(px, py, 26, '#ffcf90', 0.1); }
+    for (const A of ARMS) for (let i = 0; i < 2600 * A[6]; i++) { armPt(A, rnd(A[4], A[5]), gauss() * 380, _a); const [px, py] = m2c(_a.x, _a.z), h = rnd(); blob(px, py, rnd(5, 16), h < 0.2 ? '#ff5a8a' : h < 0.75 ? '#7fb0ff' : '#ffffff', 0.09); }
+    x.globalCompositeOperation = 'source-over';
+    for (const A of ARMS) for (let i = 0; i < 900 * A[6]; i++) { armPt(A, rnd(A[4], A[5]), -420 + gauss() * 120, _a); const [px, py] = m2c(_a.x, _a.z); blob(px, py, rnd(4, 9), '#000', 0.16); }
+    x.globalCompositeOperation = 'lighter'; for (const r of ridges) { x.globalAlpha = r.op * 0.8; x.strokeStyle = r.col; x.lineWidth = r.op > 0.5 ? 1.6 : 0.8; x.beginPath(); r.pts.forEach((q, i) => { const [px, py] = m2c(q.x, q.z); i ? x.lineTo(px, py) : x.moveTo(px, py); }); x.stroke(); }
+    x.globalCompositeOperation = 'source-over'; x.globalAlpha = 1; }
+  const mapTex = new THREE.CanvasTexture(mapC); mapTex.colorSpace = THREE.SRGBColorSpace;
+  let discMat;
+  { const pg = new THREE.PlaneGeometry(MAPS * PC, MAPS * PC); pg.rotateX(Math.PI / 2);
+    const disc = new THREE.Mesh(pg, new THREE.MeshBasicMaterial({ map: mapTex, transparent: true, opacity: 0.3, blending: THREE.AdditiveBlending, side: THREE.DoubleSide, depthWrite: false, fog: false }));
+    discMat = disc.material; disc.position.set(R0, 0, 0); disc.frustumCulled = false; disc.renderOrder = -4; w.group.add(disc); }
+  // --- interstellar clouds: glowing gas (additive) and obscuring dust (normal blend, drawn over the star field) ---
+  const dp = [], dc = [], hp = [], hc = [], wp = [], wc = [];
+  const clump = (ctr, n, r, P, C, col) => { for (let j = 0; j < n; j++) { P.push(ctr.x + gauss() * r, ctr.y + gauss() * r * 0.5, ctr.z + gauss() * r); col(); C.push(c.r, c.g, c.b); } };
+  const dustCol = () => c.setRGB(rnd(0.012, 0.03), rnd(0.008, 0.018), rnd(0.006, 0.012));
+  for (let i = 0; i < 700; i++) {                                // gas glow along each arm, dust lane on its inner edge
+    const A = armPick(), beta = rnd(A[4], A[5]);
+    armPt(A, beta, gauss() * 200, _a); _a.y = gauss() * 60 * PC;
+    clump(_a, 6, 220 * PC, hp, hc, () => c.setHSL(rnd() < 0.35 ? rnd(0.92, 0.99) : rnd(0.56, 0.64), 0.7, rnd(0.2, 0.4)));
+    armPt(A, beta, -420 + gauss() * 90, _a); _a.y = gauss() * 35 * PC; clump(_a, 6, 160 * PC, dp, dc, dustCol);
+  }
+  // Great Rift: chain of dark clouds from Cygnus (l~80) through Aquila, Serpens, Ophiuchus to Sagittarius/Centaurus (l~320)
+  for (let i = 0; i < 420; i++) {
+    const u = rnd(), l = 82 - u * 125 + gauss() * 3, near = l > 15 && l < 45;                    // Aquila Rift is the nearest part (~200-400 pc)
+    gal(l, 2.5 + gauss() * 2.5 + (near ? 3 : 0), near ? rnd(180, 600) : 300 + Math.pow(rnd(), 1.4) * 1900, _a);
+    clump(_a, 16, 30 * PC, dp, dc, dustCol);
+  }
+  // Radcliffe Wave: ~2.7 kpc gas filament, CMa OB1 -> Orion -> Taurus -> Perseus -> Cepheus -> North America -> Cygnus X,
+  // undulating above and below the plane (damped sinusoid, ~160 pc amplitude; after Alves et al. 2020, approximate)
+  const rw = u => _b.set((-850 + 1110 * u) * PC, 160 * Math.exp(-1.1 * u) * Math.sin(TAU * (0.2 + u * 1.25)) * PC, (-850 + 2330 * u) * PC);
+  for (let i = 0; i < 240; i++) {
+    rw(i / 239); _a.copy(_b); clump(_a, 9, 26 * PC, wp, wc, () => c.setHSL(rnd(0.5, 0.58), 0.8, rnd(0.3, 0.6)));
+    if (i % 3 === 0) clump(_a, 5, 30 * PC, dp, dc, dustCol);
+  }
+  // the "Split": dust filament between the Local Arm and Sagittarius-Carina (after Lallement et al. 2019, approximate)
+  for (let i = 0; i < 90; i++) { const u = i / 89; _a.set((250 + 500 * u) * PC, gauss() * 25 * PC, (-900 + 2000 * u) * PC); clump(_a, 9, 40 * PC, dp, dc, dustCol); }
+  ptsOf(hp, hc, 5200, 0.03, true, THREE.AdditiveBlending, -2);
+  ptsOf(dp, dc, 800, 0.6, true, THREE.NormalBlending, -1);
+  ptsOf(wp, wc, 420, 0.1, true);
+  // catalogued nebulae
+  const objs = [], np = [], nc = [];
+  for (const [name, l, b, d, desc] of NEBULAE) {
+    const pos = gal(l, b, d, V()), cat = name.startsWith('Sh') ? 0 : name.startsWith('RCW') ? 1 : 2, rad = (12 + 26 * hash2(l, b)) * PC;
+    objs.push({ name, pos, rad, desc, kind: 'nebula', l, b, d, seen: false });
+    for (let j = 0; j < 80; j++) {
+      const q = Math.pow(rnd(), 0.6) * rad; _a.set(gauss(), gauss() * 0.7, gauss()).normalize().multiplyScalar(q).add(pos); np.push(_a.x, _a.y, _a.z);
+      c.setHSL(cat === 2 ? rnd(0.0, 0.04) : rnd() < 0.2 ? rnd(0.55, 0.62) : rnd(0.9, 0.99), 0.85, rnd(0.25, 0.5)); nc.push(c.r, c.g, c.b);
+    }
+  }
+  ptsOf(np, nc, 150, 0.5, true);
+  { const fp = [], fc = []; for (const o of objs) { fp.push(o.pos.x, o.pos.y, o.pos.z); fc.push(1, 0.45, 0.6); } ptsOf(fp, fc, 5, 0.9, false); }   // beacons visible from afar
+  const feat = (name, pos, rad, desc) => { const d = pos.length() / PC; objs.push({ name, pos: pos.clone(), rad: rad * PC, desc, kind: 'cloud', l: (Math.atan2(pos.z, pos.x) * 180 / Math.PI + 360) % 360, b: Math.asin(pos.y / (d * PC)) * 180 / Math.PI, d, seen: false }); };
+  feat('Radcliffe Wave (Orion)', rw(0.42), 60, 'Wave-shaped 2.7 kpc chain of star-forming gas. Follow it both ways.');
+  feat('Radcliffe Wave (Cygnus X end)', rw(1), 60, 'Far end of the Radcliffe Wave.');
+  feat('Radcliffe Wave (CMa OB1 end)', rw(0), 60, 'Near-anticentre end of the Radcliffe Wave.');
+  feat('Great Rift (Aquila Rift)', gal(28, 4, 260, V()), 80, 'Dark dust clouds that split the summer Milky Way.');
+  feat('Great Rift (Cygnus)', gal(78, 2, 800, V()), 80, 'Northern end of the Great Rift.');
+  // very long structures (all approximate sketches from published descriptions, not survey data)
+  { const GC = V().set(R0, 0, 0), unit = (l, b) => gal(l, b, 1, V()).divideScalar(PC), kpc = 1000 * PC;
+    const P = { fb: [[], []], st: [[], []], hi: [[], []], sm: [[], []], th: [[], []] }, put = (k, v, h, sat, lum) => { P[k][0].push(v.x, v.y, v.z); c.setHSL(h, sat, lum); P[k][1].push(c.r, c.g, c.b); };
+    // Fermi bubbles: two gamma-ray lobes ~8 kpc tall above and below the Galactic Centre
+    for (const sg of [1, -1]) for (let i = 0; i < 2600; i++) { _a.set(gauss(), gauss(), gauss()).normalize(); const pinch = 0.35 + 0.65 * Math.sqrt(clamp01((_a.y + 1) / 2 + 0.05)), j = 1 + gauss() * 0.04;
+      _b.set(_a.x * 2.9 * pinch * j, sg * (4.3 + _a.y * 4.2 * j), _a.z * 2.5 * pinch * j).multiplyScalar(kpc).add(GC); put('fb', _b, rnd(0.74, 0.86), 0.8, rnd(0.25, 0.5)); }
+    feat('Fermi Bubble (north)', V().set(R0, 6 * kpc, 0), 2500, 'Gamma-ray lobe about 8 kpc tall, blown out of the Galactic Centre.');
+    feat('Fermi Bubble (south)', V().set(R0, -6 * kpc, 0), 2500, 'Southern twin of the northern Fermi bubble.');
+    // warped, flaring outer gas disc
+    for (let i = 0; i < 9000; i++) { const r = rnd(13, 27), ph = rnd(TAU), q = (r - 12) / 14; _b.set(-r * Math.cos(ph), 3.2 * Math.pow(q, 1.5) * Math.sin(ph - 1.4) + gauss() * (0.25 + 0.5 * q), r * Math.sin(ph)).multiplyScalar(kpc).add(GC); put('hi', _b, rnd(0.58, 0.64), 0.7, rnd(0.12, 0.3) * (1.2 - q)); }
+    feat('Galactic Warp (outer gas disc)', V().set(R0 - 22 * kpc * Math.cos(2.97), 3.2 * 0.6 * kpc, 22 * kpc * Math.sin(2.97)), 3000, 'The outer hydrogen disc bends up on one side and down on the other.');
+    // Sagittarius stream: tidal debris of the Sagittarius dwarf wrapping over the galactic poles
+    { const sgr = gal(5.6, -14.2, 26000, V()), e1 = sgr.clone().sub(GC).normalize(), n = unit(274, -14); n.addScaledVector(e1, -n.dot(e1)).normalize(); const e2 = V().crossVectors(n, e1);
+      for (let i = 0; i < 5200; i++) { const th = rnd(-4.4, 4.4), r = (18 + 19 * (1 - Math.cos(th * 0.8))) * kpc, sc = (0.5 + 0.5 * Math.abs(th)) * kpc; _b.copy(GC).addScaledVector(e1, r * Math.cos(th)).addScaledVector(e2, r * Math.sin(th)); _b.x += gauss() * sc; _b.y += gauss() * sc; _b.z += gauss() * sc; put('st', _b, rnd(0.05, 0.1), 0.75, rnd(0.2, 0.45) / (1 + 0.25 * Math.abs(th))); }
+      feat('Sagittarius Stream', GC.clone().addScaledVector(e2, 30 * kpc), 4000, 'Stars torn from the Sagittarius dwarf galaxy, looping right around the Milky Way.'); }
+    // Magellanic Stream and Leading Arm: gas trailing the Magellanic Clouds across the south galactic pole
+    { const a = unit(289, -38), pole = V().set(0, -1, 0), e = unit(90, -42), la = unit(300, 28);
+      for (let i = 0; i < 4200; i++) { const u = rnd(), sc = (1.2 + 2.5 * u) * kpc; if (u < 0.5) _b.copy(a).lerp(pole, u * 2); else _b.copy(pole).lerp(e, u * 2 - 1); _b.normalize().multiplyScalar((52 + 45 * u) * kpc); _b.x += gauss() * sc; _b.y += gauss() * sc; _b.z += gauss() * sc; put('st', _b, rnd(0.5, 0.56), 0.8, rnd(0.2, 0.45) * (1.1 - 0.6 * u)); }
+      for (let i = 0; i < 900; i++) { const u = rnd(); _b.copy(a).lerp(la, u).normalize().multiplyScalar((52 - 25 * u) * kpc); _b.x += gauss() * kpc; _b.y += gauss() * kpc; _b.z += gauss() * kpc; put('st', _b, rnd(0.5, 0.56), 0.8, rnd(0.15, 0.3)); }
+      feat('Magellanic Stream', pole.clone().multiplyScalar(75 * kpc), 5000, 'Ribbon of hydrogen gas trailing the Magellanic Clouds for more than 180 degrees of sky.'); }
+    // Gould Belt: tilted ring of young stars and clouds around the Sun, ~1 kpc across
+    { const ctr = gal(180, 0, 100, V()), N = unit(285, 0), v = unit(15, 0).multiplyScalar(Math.cos(0.31)); v.y = Math.sin(0.31);
+      for (let i = 0; i < 1500; i++) { const th = rnd(TAU); _b.copy(ctr).addScaledVector(N, 370 * PC * Math.cos(th)).addScaledVector(v, 240 * PC * Math.sin(th)); _b.x += gauss() * 30 * PC; _b.y += gauss() * 18 * PC; _b.z += gauss() * 30 * PC; put('sm', _b, rnd(0.58, 0.66), 0.7, rnd(0.4, 0.75)); }
+      feat('Gould Belt', ctr.clone().addScaledVector(v, 240 * PC), 80, 'Ring of young stars and clouds about 1 kpc across, tilted 18 degrees to the galactic plane.'); }
+    // Nessie: a 'bone' of the Milky Way, a filament hundreds of parsecs long and under a parsec wide
+    for (let i = 0; i < 700; i++) { gal(334.5 + 8 * rnd(), -0.45 + gauss() * 0.04, 3100 + gauss() * 4, _b); put('sm', _b, rnd(0.02, 0.07), 0.9, rnd(0.35, 0.6)); }
+    feat('Nessie filament', gal(338.5, -0.45, 3100, V()), 60, 'Dark filament of dense gas, a "bone" tracing the Scutum-Centaurus arm.');
+    // stellar streams and halo substructures (rough paths: control points are l, b, distance in pc from the Sun)
+    { const jit = sc => { _b.x += gauss() * sc * PC; _b.y += gauss() * sc * PC; _b.z += gauss() * sc * PC; };
+      const stream = (name, ctrl, n, wPc, hue, desc) => { const cv = new THREE.CatmullRomCurve3(ctrl.map(([l, b, d]) => gal(l, b, d, V()))); for (let i = 0; i < n; i++) { cv.getPoint(rnd(), _b); jit(wPc); put('th', _b, hue + rnd(-0.02, 0.02), 0.75, rnd(0.3, 0.6)); }
+        const ln = new THREE.Line(new THREE.BufferGeometry().setFromPoints(cv.getPoints(120)), new THREE.LineBasicMaterial({ color: c.setHSL(hue, 0.8, 0.6).clone(), transparent: true, opacity: 0.6, blending: THREE.AdditiveBlending, depthWrite: false, fog: false })); ln.frustumCulled = false; w.group.add(ln);
+        feat(name, cv.getPoint(0.5), Math.max(wPc * 3, 300), desc); };
+      stream('Nyx stream', [[60, 12, 3200], [62, 30, 1200], [240, -30, 1200], [242, -12, 3200]], 1500, 420, 0.78, 'Stream of stars near the Sun moving with the disc but lagging behind it; may be debris of a merged dwarf galaxy.');
+      stream('GD-1 stream', [[215, 38, 7000], [180, 52, 7700], [150, 58, 8300], [120, 52, 9500], [100, 42, 11000]], 1300, 45, 0.55, 'Very thin, cold stream about 100 degrees long, with gaps and a spur.');
+      stream('Orphan-Chenab stream', [[195, 48, 45000], [225, 55, 33000], [255, 50, 24000], [272, 25, 18000], [270, -10, 17000], [268, -40, 22000], [285, -62, 33000]], 2600, 500, 0.33, 'Stream spanning over 200 degrees of sky, bent by the pull of the Large Magellanic Cloud.');
+      stream('Palomar 5 tidal tails', [[352, 44, 23500], [357, 45.5, 22200], [0.85, 45.9, 21500], [5, 46.5, 20800], [10, 46, 20000]], 900, 70, 0.15, 'Two thin tails of stars pulled out of the globular cluster Palomar 5.');
+      for (let i = 0; i < 2600; i++) { const th = rnd(TAU), r = (8.2 + 5 * (1 - Math.cos(th))) * kpc; _b.set(R0 - r * Math.cos(th), r * Math.sin(th) * 0.87, r * Math.sin(th) * 0.5); jit(900); put('th', _b, rnd(0.96, 1.0), 0.75, rnd(0.25, 0.5)); }
+      feat('Helmi streams', V().set(R0 + 18.2 * kpc, 300, 300), 2500, 'Debris of a dwarf galaxy on a steeply inclined orbit that passes through the solar neighbourhood.');
+      for (let i = 0; i < 5000; i++) { const a = gauss() * 9, b = gauss() * 4.5; _b.set(R0 + (a * 0.82 - b * 0.57) * kpc, gauss() * 4 * kpc, (a * 0.57 + b * 0.82) * kpc); put('th', _b, rnd(0.1, 0.14), 0.7, rnd(0.2, 0.42)); }
+      feat('Gaia-Sausage-Enceladus', V().set(R0 + 7 * kpc, 3 * kpc, 5 * kpc), 4000, 'Stars from a massive dwarf galaxy that merged about 8-11 billion years ago, on very elongated orbits through the inner halo.');
+      for (let i = 0; i < 3200; i++) { const ph = rnd(-1.25, 1.25), r = (17 + gauss()) * kpc; _b.set(R0 - r * Math.cos(ph), (2 * Math.sin(3 * ph) + gauss() * 1.3) * kpc, r * Math.sin(ph)); put('th', _b, rnd(0.6, 0.66), 0.7, rnd(0.25, 0.5)); }
+      feat('Monoceros Ring', V().set(R0 - 17 * kpc, 0.4 * kpc, 100), 2500, 'Ring-like band of stars around the outer disc toward the anticentre.');
+      for (const [nm, l, b, d, ds] of [['Virgo Overdensity', 290, 65, 14000, 'Large diffuse cloud of halo stars toward Virgo.'], ['Hercules-Aquila Cloud', 40, 20, 15000, 'Diffuse halo overdensity on both sides of the plane toward Hercules and Aquila.'], ['Hercules-Aquila Cloud (south)', 40, -20, 15000, 'Southern part of the Hercules-Aquila Cloud.']]) {
+        for (let i = 0; i < 900; i++) { gal(l, b, d, _b); jit(2600); put('th', _b, rnd(0.44, 0.5), 0.6, rnd(0.2, 0.4)); } feat(nm, gal(l, b, d, V()), 3000, ds); }
+    }
+    for (const r of ridges) if (r.name) feat(r.name, r.pts[Math.floor(r.pts.length * 0.3)], 400, r.desc);
+    { const ln = pts => { const l2 = new THREE.Line(new THREE.BufferGeometry().setFromPoints(pts), new THREE.LineBasicMaterial({ color: 0x7ff0ff, transparent: true, opacity: 0.7, blending: THREE.AdditiveBlending, depthWrite: false, fog: false })); l2.frustumCulled = false; w.group.add(l2); };
+      const a = []; for (let i = 0; i <= 120; i++) a.push(rw(i / 120).clone()); ln(a); }                             // Radcliffe Wave spine
+    ptsOf(P.th[0], P.th[1], 3200, 0.07, true, THREE.AdditiveBlending, -3);
+    ptsOf(P.fb[0], P.fb[1], 11000, 0.006, true, THREE.AdditiveBlending, -3); ptsOf(P.hi[0], P.hi[1], 14000, 0.03, true, THREE.AdditiveBlending, -3);
+    ptsOf(P.st[0], P.st[1], 26000, 0.022, true, THREE.AdditiveBlending, -3); ptsOf(P.sm[0], P.sm[1], 110, 0.35, true);
+    { const bp = [], bc = []; for (const k of ['fb', 'st', 'hi', 'th']) for (let i = 0; i < P[k][0].length; i += 3) { bp.push(P[k][0][i], P[k][0][i + 1], P[k][0][i + 2]); bc.push(P[k][1][i], P[k][1][i + 1], P[k][1][i + 2]); } ptsOf(bp, bc, 2, 0.3, false, THREE.AdditiveBlending, -3); }
+  }
+  feat('The Split', V().set(500 * PC, 0, 100 * PC), 80, 'Dust filament between the Local Arm and Sagittarius-Carina.');
+  // star systems, clusters and compact objects
+  const bodies = [];
+  // planets: analytic terrain registered immediately (collision / landing), mesh built lazily when the player gets near
+  const pending = [], PT = { earth: [0, 1, 0x60a8ff, 0.13], ocean: [7, 1, 0x70b8ff, 0.16], rocky: [-9, 0.5, 0xffb080, 0.06], lava: [-2, 0.8, 0xff5020, 0.12], ice: [-9, 0.45, 0xbfe0ff, 0.1], venus: [-9, 0.35, 0xffd890, 0.22], gas: [99, 0, 0xffe0b0, 0.1] };
+  const planet = (centre, R, seed, type, name, host) => {
+    const K = [], [sea, amp, atmCol, atmOp] = PT[type];
+    for (let o = 0; o < 10; o++) { const f = 2.2 * Math.pow(1.55, o % 5) * (o < 5 ? 1 : 1.3); K.push([hash2(seed, o) * 2 - 1, hash2(o, seed + 3) * 2 - 1, hash2(seed + 7, o * 3) * 2 - 1, f, hash2(o, seed) * TAU, 7 / Math.pow(f / 2.2, 0.9)]); }
+    const raw = d => { let h = -1.5; for (const q of K) h += q[5] * Math.sin((d.x * q[0] + d.y * q[1] + d.z * q[2]) * q[3] * 1.8 + q[4]); return h * 0.8; };
+    const hgt = d => Math.max(raw(d) - sea, 0) * amp;
+    const bd = { pos: centre, R, hgt, ground: type !== 'gas', name, host, type, gas: type === 'gas' }; bodies.push(bd);
+    objs.push({ name, pos: centre, rad: R + 350, desc: type === 'gas' ? `Gas giant of ${host}. No surface to land on.` : `Planet of ${host}. Touch the surface gently to land.`, kind: 'planet', seen: false, ...lbd(centre) });
+    pending.push({ centre, build: () => {
+      const g = new THREE.IcosahedronGeometry(R, type === 'gas' ? 20 : 26), a = g.attributes.position, cl = new Float32Array(a.count * 3), tint = hash2(seed, 9);
+      for (let i = 0; i < a.count; i++) {
+        _a.fromBufferAttribute(a, i).normalize(); const h = raw(_a), e = h - sea, pole = Math.abs(_a.y) > 0.93;
+        if (type === 'gas') { const q = 0.5 + 0.5 * Math.sin(_a.y * 13 + seed + 1.5 * Math.sin(_a.y * 31 + _a.x * 2)); c.setHSL(0.06 + tint * 0.08 + (seed % 3 === 0 ? 0.5 : 0), 0.45, 0.3 + 0.35 * q); }
+        else if (type === 'earth' || type === 'ocean') { if (e < 0) c.setRGB(0.03, 0.12 + 0.006 * Math.max(e, -10), 0.3 + 0.008 * Math.max(e, -10)); else if (e > 8.5 || pole) c.setRGB(0.9, 0.92, 0.95); else if (e > 5) c.setRGB(0.36, 0.3, 0.25); else c.setRGB(0.12 + 0.03 * e, 0.3 - 0.01 * e, 0.1); }
+        else if (type === 'lava') { if (e < 0) c.setRGB(1, 0.32 + 0.02 * Math.max(e, -8), 0.03); else c.setRGB(0.1 + 0.008 * e, 0.075, 0.07); }
+        else if (type === 'ice') c.setRGB(0.62 + 0.012 * h, 0.76 + 0.008 * h, 0.9);
+        else if (type === 'venus') c.setRGB(0.8 + 0.01 * h, 0.62 + 0.01 * h, 0.3);
+        else if (tint < 0.45) c.setRGB(0.5 + 0.012 * h, 0.27 + 0.01 * h, 0.17);       // rusty rock
+        else c.setRGB(0.36 + 0.012 * h, 0.35 + 0.012 * h, 0.34 + 0.012 * h);            // grey rock
+        cl.set([c.r, c.g, c.b], i * 3); _a.multiplyScalar(R + Math.max(e, 0) * amp); a.setXYZ(i, _a.x, _a.y, _a.z);
+      }
+      g.setAttribute('color', new THREE.BufferAttribute(cl, 3)); g.computeVertexNormals();
+      if (type === 'gas') { const nn = g.attributes.normal; for (let i = 0; i < a.count; i++) { _a.fromBufferAttribute(a, i).normalize(); nn.setXYZ(i, _a.x, _a.y, _a.z); } }
+      const m = new THREE.Mesh(g, new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.85, metalness: 0.05, emissive: type === 'lava' ? 0x551800 : 0 })); m.position.copy(centre); w.group.add(m);
+      const atm = new THREE.Mesh(new THREE.SphereGeometry(R * 1.06 + 4, 40, 24), new THREE.MeshBasicMaterial({ color: atmCol, transparent: true, opacity: atmOp, blending: THREE.AdditiveBlending, side: THREE.BackSide, depthWrite: false })); atm.position.copy(centre); w.group.add(atm);
+      if (name === 'Saturn') { const rg = new THREE.Mesh(new THREE.RingGeometry(R * 1.35, R * 2.3, 96, 4), new THREE.MeshBasicMaterial({ color: 0xd8c8a0, transparent: true, opacity: 0.55, side: THREE.DoubleSide, depthWrite: false })); rg.position.copy(centre); rg.rotation.x = Math.PI / 2 - 0.4; w.group.add(rg); }
+    } });
+    return bd;
+  };
+  const lbd = pos => { const d = pos.length() / PC; return { l: (Math.atan2(pos.z, pos.x) * 180 / Math.PI + 360) % 360, b: d > 1e-6 ? Math.asin(clamp(pos.y / (d * PC), -1, 1)) * 180 / Math.PI : 0, d }; };
+  // star surfaces: animated convection cells (3D cellular noise), limb darkening, lumpy outline for supergiants
+  const uT = { value: 0 }, NOISE = `
+    vec3 h3(vec3 p){ p = fract(p * vec3(0.1031, 0.1030, 0.0973)); p += dot(p, p.yxz + 33.33); return fract((p.xxy + p.yxx) * p.zyx); }
+    float vn(vec3 p){ vec3 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
+      return mix(mix(mix(h3(i).x, h3(i + vec3(1,0,0)).x, f.x), mix(h3(i + vec3(0,1,0)).x, h3(i + vec3(1,1,0)).x, f.x), f.y),
+                 mix(mix(h3(i + vec3(0,0,1)).x, h3(i + vec3(1,0,1)).x, f.x), mix(h3(i + vec3(0,1,1)).x, h3(i + vec3(1,1,1)).x, f.x), f.y), f.z); }
+    vec2 cell(vec3 p, float t){ vec3 i = floor(p), f = fract(p); float a = 9.0, b = 9.0;
+      for (int x = -1; x <= 1; x++) for (int y = -1; y <= 1; y++) for (int z = -1; z <= 1; z++) { vec3 g = vec3(x, y, z), o = h3(i + g);
+        o = 0.5 + 0.42 * sin(t + 6.2831 * o); float d = length(g + o - f); if (d < a) { b = a; a = d; } else if (d < b) b = d; }
+      return vec2(a, b); }`;
+  const starMat = (col, cells, contrast, speed, lump) => new THREE.ShaderMaterial({ fog: false,
+    uniforms: { uT, uCol: { value: new THREE.Color(col) }, uCells: { value: cells }, uK: { value: contrast }, uSp: { value: speed }, uLump: { value: lump } },
+    vertexShader: NOISE + `uniform float uT, uSp, uLump; varying vec3 vP, vN, vV;
+      void main(){ vP = normalize(position); float d = uLump * (vn(vP * 1.7 + uT * uSp * 0.25) + 0.5 * vn(vP * 3.9 - uT * uSp * 0.4) - 0.75);
+        vec4 mv = modelViewMatrix * vec4(position * (1.0 + d), 1.0); vN = normalize(normalMatrix * normal); vV = normalize(-mv.xyz); gl_Position = projectionMatrix * mv; }`,
+    fragmentShader: NOISE + `uniform float uT, uSp, uCells, uK; uniform vec3 uCol; varying vec3 vP, vN, vV;
+      void main(){ float t = uT * uSp; vec3 q = vP * uCells + 0.9 * vec3(vn(vP * uCells * 0.6 + t * 0.3), vn(vP * uCells * 0.6 + 7.0 - t * 0.2), vn(vP * uCells * 0.6 + 13.0));
+        vec2 c = cell(q, t); float gran = smoothstep(0.0, 0.85, c.y - c.x) * (1.0 - 0.3 * c.x) * 1.25;           // bright cell centres, dark sinking lanes
+        vec2 c2 = cell(q * 3.7 + 5.0, t * 2.3); gran = mix(gran, gran * (0.6 + 0.6 * smoothstep(0.0, 0.5, c2.y - c2.x)), 0.5);
+        float big = vn(vP * 1.3 + t * 0.12);                                                                 // giant hot / cool patches
+        float T = clamp(mix(1.0, gran, uK) * (0.7 + 0.6 * big * uK + 0.6 * (1.0 - uK)), 0.0, 1.6);
+        float mu = clamp(dot(normalize(vN), normalize(vV)), 0.0, 1.0), limb = 0.3 + 0.7 * pow(mu, 0.55);
+        vec3 cool = uCol * vec3(0.62, 0.36, 0.22), hot = mix(uCol, vec3(1.0, 0.95, 0.82), 0.6) * 1.45;
+        vec3 colr = mix(cool, hot, smoothstep(0.15, 1.15, T)) * limb + uCol * 0.5 * pow(1.0 - mu, 3.0);
+        gl_FragColor = vec4(colr, 1.0); }` });
+  const starBall = (pos, R, col, big) => {
+    c.set(col); const red = c.r > 0.9 && c.b < 0.45, sg = big || (red && R >= 90);
+    const m = new THREE.Mesh(new THREE.SphereGeometry(R, 64, 40), starMat(col, sg ? 3.4 : red ? 7 : 16, sg ? 0.95 : 0.7, sg ? 0.22 : 0.5, sg ? 0.09 : 0)); m.position.copy(pos); w.group.add(m); bodies.push({ pos, R: R * (sg ? 1.06 : 1) });
+    for (const [k, op] of [[2.9, 0.28], [8, 0.07]]) { const gl = new THREE.Sprite(new THREE.SpriteMaterial({ map: dotTexture, color: c.clone().lerp(new THREE.Color(0xffffff), 0.2), transparent: true, opacity: op, blending: THREE.AdditiveBlending, depthWrite: false, fog: false })); gl.scale.setScalar(R * k); gl.position.copy(pos); w.group.add(gl); }
+  };
+  const orbit = (pos, r, ang, y = 0) => V().set(Math.cos(ang) * r, y, Math.sin(ang) * r).add(pos);
+  const gp = [], gc = [];
+  [...STARS, ...HOLES].forEach(([name, l, b, d, kind, colr, extra], si) => {
+    const pos = gal(l, b, d, V()); if (name === 'Sol') pos.set(0, 0, 0);
+    const o = { name, pos, rad: 900, desc: '', kind, l, b, d, seen: false }; objs.push(o); c.set(colr);
+    if (kind === 'star') {
+      starBall(pos, name === 'Sol' ? 45 : ['Betelgeuse', 'Antares'].includes(name) ? 240 : 90, colr, ['Betelgeuse', 'Antares'].includes(name)); c.set(colr);
+      for (let j = 0; j < 3; j++) { gp.push(pos.x, pos.y, pos.z); gc.push(c.r, c.g, c.b); }
+      if (name === 'Sol') {
+        o.mark = o.sys = true; o.desc = 'Home system: Mercury, Venus, Earth, Mars, Jupiter (Europa), Saturn (Titan). Sizes and orbits not to scale.';
+        planet(orbit(pos, 300, 4.4), 40, 21, 'rocky', 'Mercury', 'Sol'); planet(orbit(pos, 480, 5.6), 85, 22, 'venus', 'Venus', 'Sol'); planet(orbit(pos, 760, 0.9), 150, 1, 'earth', 'Earth', 'Sol');
+        planet(orbit(pos, 1050, 2.0), 70, 2.2, 'rocky', 'Mars', 'Sol'); const ju = orbit(pos, 1700, 1.5), sa = orbit(pos, 2500, 0.2);
+        planet(ju, 280, 25, 'gas', 'Jupiter', 'Sol'); planet(orbit(ju, 440, 1.0, 40), 34, 26, 'ice', 'Europa', 'Jupiter'); planet(sa, 230, 27, 'gas', 'Saturn', 'Sol'); planet(orbit(sa, 620, 4.0, 80), 48, 28, 'venus', 'Titan', 'Saturn');
+      } else { o.desc = 'Bright star. No planets placed here.'; o.fam = true; }
+    } else if (kind === 'hole') {
+      const m = new THREE.Mesh(new THREE.SphereGeometry(60, 32, 20), new THREE.MeshBasicMaterial({ color: 0x000000, fog: false })); m.position.copy(pos); w.group.add(m); bodies.push({ pos, R: 60 });
+      const ring = new THREE.Mesh(new THREE.RingGeometry(70, 340, 128, 24), new THREE.ShaderMaterial({ transparent: true, blending: THREE.AdditiveBlending, side: THREE.DoubleSide, depthWrite: false, fog: false, uniforms: { uT, uCol: { value: c.clone() } },
+        vertexShader: `varying vec2 vQ; void main(){ vQ = position.xy; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
+        fragmentShader: NOISE + `uniform float uT; uniform vec3 uCol; varying vec2 vQ;
+          void main(){ float r = length(vQ), a = atan(vQ.y, vQ.x), u = (r - 70.0) / 270.0, w = a + uT * 60.0 / r;      // inner gas orbits faster
+            float s = vn(vec3(cos(w) * 3.0, sin(w) * 3.0, r * 0.045)) * 0.6 + vn(vec3(cos(w) * 9.0, sin(w) * 9.0, r * 0.16)) * 0.4;
+            float I = smoothstep(0.0, 0.07, u) * pow(1.0 - u, 1.6) * (0.35 + 1.3 * s * s) * (1.0 + 0.55 * sin(a));     // Doppler-brightened side
+            vec3 colr = mix(vec3(1.0, 0.97, 0.92), uCol, smoothstep(0.0, 0.5, u)) * I * 1.6; gl_FragColor = vec4(colr, clamp(I, 0.0, 1.0)); }` }));
+      ring.position.copy(pos); ring.rotation.x = Math.PI / 2 - 0.25; w.group.add(ring); o.ring = ring; gp.push(pos.x, pos.y, pos.z); gc.push(c.r, c.g, c.b);
+      o.desc = extra || 'Compact object with an accretion disc. Do not touch the horizon.'; o.mark = o.hole = true;
+    } else {
+      const cp = [], cc = []; for (let j = 0; j < 900; j++) { _a.set(gauss(), gauss(), gauss()).multiplyScalar(260 * Math.pow(rnd(), 1.5)).add(pos); cp.push(_a.x, _a.y, _a.z); const q = c.clone().offsetHSL(rnd(-0.03, 0.03), 0, rnd(-0.25, 0.1)); cc.push(q.r, q.g, q.b); }
+      ptsOf(cp, cc, 26, 0.9, true); gp.push(pos.x, pos.y, pos.z); gc.push(c.r, c.g, c.b); o.desc = 'Star cluster.';
+    }
+  });
+  // exoplanet host systems. Stars nearer than 60 pc would overlap Sol at 10 units/pc, so they are drawn further out along their true direction.
+  { const near = SYSTEMS.filter(q => q[3] < 60).sort((q, r) => q[3] - r[3]);
+    [...SYSTEMS.filter(q => q[3] >= 60), ...near].forEach(([name, l, b, d, colr, pls], si) => {
+      const k = near.findIndex(q => q[0] === name), dd = k < 0 ? d : 110 + 16 * k, pos = gal(l, b, dd, V());
+      for (let it = 0; it < 30 && objs.some(o => o.kind !== 'nebula' && o.kind !== 'cloud' && o.pos.distanceTo(pos) < 1700); it++) pos.multiplyScalar(1 + 160 / pos.length());
+      objs.push({ name, pos, rad: 900, kind: 'star', l, b, d, seen: false, mark: true, sys: true, desc: `Exoplanet host${k < 0 ? '' : ' (drawn farther out than its true distance)'}: ${pls.map(q => q[0]).join(', ')}.` });
+      starBall(pos, colr === 0x99ccff ? 14 : 36, colr); c.set(colr); for (let j = 0; j < 3; j++) { gp.push(pos.x, pos.y, pos.z); gc.push(c.r, c.g, c.b); }
+      pls.forEach(([pn, type], j) => planet(orbit(pos, 330 + 300 * j + (type === 'gas' ? 120 : 0), si * 1.7 + j * 2.4, 30 * Math.sin(si + j)), type === 'gas' ? 150 : 70 + 22 * ((si + j) % 3), 30 + si * 3 + j, type, pn, name));
+    }); }
+  // famous stars; those nearer than 60 pc are drawn farther out along their true direction, as for the nearby exoplanet hosts
+  { const near = FAMOUS.filter(q => q[3] < 60).sort((q, r) => q[3] - r[3]);
+    for (const [name, l, b, d, colr, desc] of [...FAMOUS.filter(q => q[3] >= 60), ...near]) {
+      const k = near.findIndex(q => q[0] === name), pos = gal(l, b, k < 0 ? d : 120 + 14 * k, V());
+      for (let it = 0; it < 40 && objs.some(o => o.kind !== 'nebula' && o.kind !== 'cloud' && o.pos.distanceTo(pos) < 1500); it++) pos.multiplyScalar(1 + 150 / pos.length());
+      objs.push({ name, pos, rad: 900, kind: 'star', l, b, d, seen: false, fam: true, desc: desc + (k < 0 ? '' : ' Drawn farther out than its true distance.') });
+      starBall(pos, k < 0 ? (colr === 0xff6040 ? 200 : 100) : 45, colr, colr === 0xff6040 && k < 0); c.set(colr); for (let j = 0; j < 3; j++) { gp.push(pos.x, pos.y, pos.z); gc.push(c.r, c.g, c.b); }
+    } }
+  // clusters, OB associations, bright Orion stars and satellite galaxies
+  { const cp = [], cc = [], bp = [], bc = [], fp = [], fc = [];
+    for (const [name, l, b, d, type] of CLUSTERS) {
+      const pos = gal(l, b, d, V()), T = { open: [420, 110, 0xbfd8ff, 'Open cluster.'], glob: [1500, 260, 0xffe2a8, 'Globular cluster in the halo.'], assoc: [520, 420, 0x9fc0ff, 'OB association: loose group of hot young stars.'], ostar: [1, 1, 0xaaccff, 'Blue supergiant in Orion.'], dwarf: [9000, d * 0.045 * PC, 0xdde4ff, 'Satellite galaxy of the Milky Way.'] }[type];
+      objs.push({ name, pos, rad: type === 'dwarf' ? T[1] : 700, desc: T[3], kind: type === 'ostar' ? 'ostar' : 'cluster', l, b, d, seen: false, mark: true }); c.set(T[2]);
+      if (type === 'ostar') { for (const [k, op] of [[90, 0.9], [300, 0.12]]) { const gl = new THREE.Sprite(new THREE.SpriteMaterial({ map: dotTexture, color: T[2], transparent: true, opacity: op, blending: THREE.AdditiveBlending, depthWrite: false, fog: false })); gl.scale.setScalar(k); gl.position.copy(pos); w.group.add(gl); } }
+      const far = type === 'dwarf';
+      for (let j = 0; j < T[0]; j++) {
+        const r = T[1] * (type === 'glob' ? Math.pow(rnd(), 2.2) * 1.6 : Math.pow(rnd(), 0.8)); _a.set(gauss(), gauss() * (type === 'assoc' ? 0.6 : 1), gauss()).multiplyScalar(r * 0.7).add(pos);
+        const q = c.clone().offsetHSL(rnd(-0.04, 0.04), 0, rnd(-0.3, 0.1)); if (type !== 'glob' && rnd() < 0.08) q.setHSL(0.05, 0.9, 0.6);
+        if (far) { fp.push(_a.x, _a.y, _a.z); fc.push(q.r, q.g, q.b); } else if (rnd() < 0.12) { bp.push(_a.x, _a.y, _a.z); fc.length; bc.push(q.r, q.g, q.b); } else { cp.push(_a.x, _a.y, _a.z); cc.push(q.r, q.g, q.b); }
+      }
+      gp.push(pos.x, pos.y, pos.z); gc.push(c.r, c.g, c.b);
+    }
+    ptsOf(cp, cc, 16, 0.9, true); ptsOf(bp, bc, 3.2, 1, false); ptsOf(fp, fc, 1.8, 0.8, false); }
+  ptsOf(gp, gc, 9, 1, false);
+  const sunLight = new THREE.PointLight(0xfff4e0, 3, 0, 0); w.group.add(sunLight);
+
+  let nearBody = null, target = null, list = [];
+  const body = p => { let bb = null, bd = 1e30; for (const q of bodies) { const d = p.distanceTo(q.pos) - q.R; if (d < bd) { bd = d; bb = q; } } return bb; };
+  w.alt = p => { const q = body(p), d = p.distanceTo(q.pos); if (d > q.R + 400) return d - q.R; return d - q.R - (q.hgt ? q.hgt(_f.copy(p).sub(q.pos).normalize()) : 0); };
+  w.up = (p, out) => { const q = body(p), d = p.distanceTo(q.pos); if (q.ground && d < q.R * 3.2) { const k = clamp01((q.R * 3.2 - d) / q.R); return out.copy(p).sub(q.pos).normalize().multiplyScalar(k).addScaledVector(Y, 1 - k).normalize(); } return out.copy(Y); };
+  w.wind = (p, out) => {
+    out.set(0, 0, 0);
+    for (const o of objs) if (o.kind === 'hole') { _a.copy(o.pos).sub(p); const d = _a.length(); if (d < 2500) { out.addScaledVector(_a, 9e4 / (d * d + 2e4) / d); _b.crossVectors(Y, _a).normalize(); out.addScaledVector(_b, 2.2e4 / (d + 150)); } }
+    return out;
+  };
+  w.spawn = () => ({ pos: new THREE.Vector3(-700, 330, 260), fwd: new THREE.Vector3(1, -0.1, -0.2) });
+  w.land = p => { const q = body(p); return q.name ? q : null; };
+  w.teleport = pl => {
+    if (!target) return null; const far = target.kind !== 'star' && target.kind !== 'hole';
+    const off = far ? _a.copy(pl.pos).sub(target.pos).normalize().multiplyScalar(target.rad * 0.9) : _a.set(0.3, 1, 0.3).normalize().multiplyScalar(800);
+    const pos = target.pos.clone().add(off); return { pos, fwd: target.pos.clone().sub(pos).normalize(), label: target.name };
+  };
+  const marks = objs.filter(o => (o.mark || ['cloud', 'cluster'].includes(o.kind)) && !o.sys && !o.hole), syss = objs.filter(o => o.sys), holes = objs.filter(o => o.hole), fams = objs.filter(o => o.fam), every = objs.filter(o => o.mark || o.fam || o.kind === 'cloud' || o.kind === 'cluster');
+  w.onKey = code => {
+    if (code === 'KeyT' && list.length) target = list[(list.indexOf(target) + 1) % list.length];
+    if (code === 'KeyY') target = marks[(marks.indexOf(target) + 1) % marks.length];
+    if (code === 'KeyU') target = syss[(syss.indexOf(target) + 1) % syss.length];
+    if (code === 'KeyJ') target = fams[(fams.indexOf(target) + 1) % fams.length];
+    if (code === 'KeyH') target = holes[(holes.indexOf(target) + 1) % holes.length];
+  };
+  w.tick = (dt, t, game) => {
+    const p = game.player.pos; for (let i = 0; i < pending.length; i++) if (pending[i].centre.distanceToSquared(p) < 6e8) { pending.splice(i, 1)[0].build(); break; }
+    discMat.opacity = 0.32 * clamp01((Math.abs(p.y) - 4000) / 40000);
+    for (const o of objs) { o.dist = o.pos.distanceTo(p); }
+    uT.value = t;
+    list = objs.filter(o => o.dist > 300).sort((a, b) => a.dist - b.dist).slice(0, 12);
+    for (const o of objs) if (o.kind === 'cloud' && o.dist > 300 && !list.includes(o)) list.push(o);
+    const sgr = objs.find(o => o.name === 'Sagittarius A*'); if (!list.includes(sgr)) list.push(sgr);
+    if (!target || (!list.includes(target) && !every.includes(target)) || (!list.includes(target) && target.dist < target.rad)) target = list.find(o => !o.seen) ?? list[0];
+    for (const o of objs) if (!o.seen && o.dist < o.rad && game.running) { o.seen = true; game.score += 100; game.say(`ARRIVED: ${o.name.toUpperCase()}  +100`, 4); w.info = o; }
+    let ns = null; for (const o of objs) if (o.kind === 'star' && (!ns || o.dist < ns.dist)) ns = o;
+    sunLight.position.copy(ns.pos);
+  };
+  w.hud = (ctx, proj, W, H, pl) => {
+    const p = pl.pos, d = p.length() / PC, l = (Math.atan2(p.z, p.x) * 180 / Math.PI + 360) % 360, b = d > 1e-6 ? Math.asin(clamp(p.y / (d * PC), -1, 1)) * 180 / Math.PI : 0;
+    const fmt = v => v >= 1000 ? (v / 1000).toFixed(2) + ' kpc' : v.toFixed(v < 10 ? 1 : 0) + ' pc';
+    ctx.fillStyle = '#9cf'; ctx.fillText(`GALACTIC  l ${l.toFixed(1)}°  b ${b.toFixed(1)}°  ${fmt(d)} from Sol   ·   SHIFT warp  ·  T nearby · Y landmark · U planet system · J famous star · H black hole · G jump`, 24, 66);
+    for (const o of list) {
+      const s = proj(o.pos); if (!s.front || s.x < 0 || s.x > W || s.y < 0 || s.y > H) continue; const tg = o === target;
+      ctx.strokeStyle = tg ? '#ff6' : o.kind === 'nebula' ? '#f7a' : o.kind === 'cloud' ? '#7fd' : o.kind === 'cluster' ? '#fd8' : o.kind === 'planet' ? '#6f6' : '#8cf'; ctx.beginPath(); ctx.moveTo(s.x, s.y - 9); ctx.lineTo(s.x + 9, s.y); ctx.lineTo(s.x, s.y + 9); ctx.lineTo(s.x - 9, s.y); ctx.closePath(); ctx.stroke();
+      ctx.fillStyle = tg ? '#ff6' : o.seen ? '#789' : '#cde'; ctx.fillText(`${o.name}  ${fmt(o.dist / PC)}`, s.x + 14, s.y);
+    }
+    if (target) {
+      const s = proj(target.pos);
+      if (!s.front || s.x < 0 || s.x > W || s.y < 0 || s.y > H) { const q = Math.hypot(s.cx, s.cy) || 1, ax = s.cx / q, ay = -s.cy / q, R = Math.min(W, H) * 0.36; ctx.save(); ctx.translate(W / 2 + ax * R, H / 2 + ay * R); ctx.rotate(Math.atan2(ay, ax)); ctx.fillStyle = '#ff6'; ctx.beginPath(); ctx.moveTo(16, 0); ctx.lineTo(-9, 9); ctx.lineTo(-9, -9); ctx.fill(); ctx.restore(); }
+      ctx.fillStyle = '#ff6'; ctx.fillText(`TARGET  ${target.name}   ${fmt(target.dist / PC)}   (l ${target.l.toFixed(1)}°, b ${target.b.toFixed(1)}°, ${fmt(target.d)} from Sol)`, 24, 86);
+      if (target.desc) { ctx.fillStyle = '#abc'; ctx.fillText(target.desc, 24, 104); }
+    }
+    // galaxy chart (top-down, Sun-centred zoom when near home, whole disc otherwise)
+    const MS = Math.min(300, H * 0.36), mx = W - MS - 20, my = H - MS - 20, [px, py] = m2c(p.x, p.z);
+    ctx.globalAlpha = 0.85; ctx.drawImage(mapC, mx, my, MS, MS); ctx.globalAlpha = 1; ctx.strokeStyle = '#356'; ctx.strokeRect(mx, my, MS, MS);
+    const dot = (wx, wz, col, r) => { const [a, bq] = m2c(wx, wz); if (a < 0 || a > 1024 || bq < 0 || bq > 1024) return; ctx.fillStyle = col; ctx.fillRect(mx + a / 1024 * MS - r, my + bq / 1024 * MS - r, 2 * r, 2 * r); };
+    for (const o of every) dot(o.pos.x, o.pos.z, o.kind === 'cloud' ? '#7fd' : o.sys ? '#6f6' : o.hole ? '#f6f' : o.fam ? '#fff' : '#fd8', 1);
+    dot(0, 0, '#ff4', 2); if (target) dot(target.pos.x, target.pos.z, '#ff6', 3);
+    ctx.strokeStyle = '#fff'; ctx.beginPath(); ctx.arc(mx + clamp(px, 0, 1024) / 1024 * MS, my + clamp(py, 0, 1024) / 1024 * MS, 5, 0, TAU); ctx.stroke();
+    ctx.fillStyle = '#9cf'; ctx.fillText('GALAXY CHART  46 kpc  (yellow = Sol)', mx, my - 6);
+    if (Math.abs(p.y) > 15000) for (const A of ARMS) { armPt(A, A[2], 0, _a); const s2 = proj(_a); if (s2.front && s2.x > 0 && s2.x < W && s2.y > 0 && s2.y < H) { ctx.fillStyle = '#6a8'; ctx.fillText(A[0], s2.x, s2.y); } }
+  };
+  return w;
+}
+
+export function createWorld(i) { return [torusWorld, cylinderWorld, sphereWorld, tubeWorld, galaxyWorld][i](); }

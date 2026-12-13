@@ -1,0 +1,48 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Manifold Flight Combat</title>
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<style>
+  html,body{margin:0;height:100%;overflow:hidden;background:#04030c;color:#d8f6ff;font-family:ui-monospace,Menlo,Consolas,monospace}
+  canvas{position:fixed;inset:0;width:100%;height:100%;display:block}
+  #hud{pointer-events:none}
+  #menu{position:fixed;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;
+        background:radial-gradient(ellipse at center,rgba(10,6,40,.72),rgba(2,2,10,.93));z-index:5;padding:20px;overflow:auto}
+  #menu.hidden{display:none}
+  h1{margin:0;font-size:34px;letter-spacing:6px;color:#7ff;text-shadow:0 0 18px #0ff,0 0 40px #f0f}
+  h2{margin:6px 0 0;font-size:13px;letter-spacing:4px;color:#f9c}
+  .row{display:flex;gap:10px;flex-wrap:wrap;justify-content:center;max-width:1100px}
+  .card{border:1px solid #2a4a66;background:rgba(8,16,34,.8);padding:10px 12px;width:190px;cursor:pointer;border-radius:4px;transition:.15s}
+  .card:hover{border-color:#7ff}
+  .card.sel{border-color:#f5c;box-shadow:0 0 16px #f0f8;background:rgba(40,10,50,.85)}
+  .card b{display:block;color:#fff;font-size:14px;margin-bottom:4px}
+  .card span{font-size:11px;line-height:1.35;color:#9cc;display:block}
+  .card i{font-style:normal;color:#fd8;font-size:11px;display:block;margin-top:4px}
+  #start{font:inherit;font-size:18px;letter-spacing:5px;padding:12px 44px;background:#0b2a3a;color:#aff;border:1px solid #7ff;cursor:pointer;border-radius:4px}
+  #start:hover{background:#f5c;color:#102;border-color:#fff}
+  #keys{font-size:12px;color:#8ab;text-align:center;line-height:1.7}
+  kbd{border:1px solid #47a;border-radius:3px;padding:0 5px;color:#cff;background:#0a1626}
+</style>
+<script type="importmap">{"imports":{"three":"./vendor/three.module.js"}}</script>
+</head>
+<body>
+<canvas id="gl"></canvas>
+<canvas id="hud"></canvas>
+<div id="menu">
+  <h1>MANIFOLD FLIGHT COMBAT</h1>
+  <h2>AIRCRAFT</h2>
+  <div class="row" id="planes"></div>
+  <h2>MANIFOLD</h2>
+  <div class="row" id="worlds"></div>
+  <button id="start">LAUNCH</button>
+  <div id="keys">
+    <kbd>S</kbd>/<kbd>&darr;</kbd> pull up &nbsp; <kbd>W</kbd>/<kbd>&uarr;</kbd> push down &nbsp; <kbd>A</kbd><kbd>D</kbd> roll &nbsp; <kbd>Q</kbd><kbd>E</kbd> rudder &nbsp;
+    <kbd>R</kbd><kbd>F</kbd> throttle &nbsp; <kbd>Space</kbd>/mouse fire<br>
+    <kbd>C</kbd> camera &nbsp; <kbd>1</kbd>–<kbd>5</kbd> switch world &nbsp; <kbd>Shift</kbd> warp / <kbd>T</kbd> nearby target / <kbd>Y</kbd> landmark / <kbd>U</kbd> planet system / <kbd>J</kbd> famous star / <kbd>H</kbd> black hole / <kbd>G</kbd> jump to it (Milky Way; <kbd>G</kbd> elsewhere = teleport to start) &nbsp; <kbd>P</kbd> next aircraft &nbsp; <kbd>B</kbd> bloom &nbsp; <kbd>M</kbd>/<kbd>Esc</kbd> menu
+  </div>
+</div>
+<script type="module" src="./src/main.js"></script>
+</body>
+</html>
