@@ -15,3 +15,11 @@ URL params: `?plane=me262&world=0&autostart=1&bloom=0`.
 - `assets/milkyway_faceon.jpg`: face-on artist's concept of the Milky Way, NASA / JPL-Caltech / R. Hurt (SSC/Caltech) ([PIA10748](https://photojournal.jpl.nasa.gov/catalog/PIA10748)), resized. It is an illustration based on survey data, not a photograph.
 
 Near the Sun the sky is the real panorama; from outside the disc the galaxy is drawn from the face-on map, which also guides where the procedural stars, gas and dust are placed.
+
+## Extended map
+
+The Milky Way mode reaches past the Galaxy to its satellites, the Local Group (Andromeda, Triangulum) and nearby galaxies out to the Virgo Cluster (M87 and its jet), about 16 Mpc. `K` cycles galaxies, `N` supernova remnants and pulsars, `V` the chart scale (6 kpc to 40 Mpc) and `Z` the chart size. Warp speeds up in intergalactic space.
+
+- `data/extra.js` (built by `tools/build_extra.py`): galaxies, extra globular and open clusters, pulsars, magnetars and X-ray binaries. Sky positions come from CDS Sesame / SIMBAD; distances and sizes are literature values entered by hand.
+- `data/features.js`: supernova remnants, molecular clouds, bubbles, shells and high-velocity clouds, entered by hand with approximate positions and sizes.
+- Galaxy shapes, orientations and the M87 jet direction are procedural, not survey data.

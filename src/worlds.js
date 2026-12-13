@@ -1,6 +1,11 @@
 import * as THREE from 'three';
 import { NEBULAE, STARS, CLUSTERS, SYSTEMS, HOLES, FAMOUS } from '../data/galaxy.js';
+import { X_GALAXIES, X_CLUSTERS, X_COMPACT } from '../data/extra.js';
+import { SNRS, MCLOUDS, BUBBLES } from '../data/features.js';
 import { CATALOG } from '../data/catalog.js';
+CLUSTERS.push(...X_CLUSTERS);
+{ const i = STARS.findIndex(r => r[0] === 'Crab Pulsar'); if (i >= 0) { const r = STARS.splice(i, 1)[0]; X_COMPACT.push([r[0], r[1], r[2], r[3], 'psr', 'Neutron star spinning 30 times a second at the heart of the Crab Nebula.']); } }   // it is a pulsar, not a black hole
+{ const m = X_GALAXIES.find(g => g[0].includes('M87')); if (m) HOLES.push(['M87*', m[1], m[2], m[3], 'hole', 0xffb060, '']); }
 // catalogue positions (SIMBAD / NASA Exoplanet Archive) replace the hand-entered l, b and, where given, distance
 for (const r of [...STARS, ...CLUSTERS, ...SYSTEMS, ...HOLES, ...FAMOUS]) { const q = CATALOG[r[0]]; if (q) { r[1] = q[0]; r[2] = q[1]; if (q[2]) r[3] = q[2]; } }
 
@@ -509,7 +514,7 @@ export function preloadGalaxy() {
 }
 function galaxyWorld() {
   const PC = 10, R0 = 8200 * PC;                 // world units per parsec; Sun–galactic-centre distance
-  const w = base(4, { ceiling: 1e12, far: 4e6, bloom: [0.5, 0.6], warp: 110, fogColor: 0x000003, fogDensity: 1e-8, colA: new THREE.Color(0x8090c0), colB: new THREE.Color(0xc0b0a0) });
+  const w = base(4, { ceiling: 1e12, far: 4e8, bloom: [0.5, 0.6], warp: 110, fogColor: 0x000003, fogDensity: 1e-8, colA: new THREE.Color(0x8090c0), colB: new THREE.Color(0xc0b0a0) });
   const gal = (l, b, d, out) => { const L = l * Math.PI / 180, Bq = b * Math.PI / 180; return out.set(Math.cos(Bq) * Math.cos(L), Math.sin(Bq), -Math.cos(Bq) * Math.sin(L)).multiplyScalar(d * PC); };   // right-handed sky: with north up, longitude increases to the left
   w.sky = skyMesh(0x000002, 0x02030a, 0x0a0a1e); w.group.add(w.sky);
   const PM = [];                                   // every point cloud with its base opacity, so far views and the real-sky view can dim them
@@ -697,6 +702,12 @@ function galaxyWorld() {
       stream('GD-1 stream', [[215, 38, 7000], [180, 52, 7700], [150, 58, 8300], [120, 52, 9500], [100, 42, 11000]], 1300, 45, 0.55, 'Very thin, cold stream about 100 degrees long, with gaps and a spur.');
       stream('Orphan-Chenab stream', [[195, 48, 45000], [225, 55, 33000], [255, 50, 24000], [272, 25, 18000], [270, -10, 17000], [268, -40, 22000], [285, -62, 33000]], 2600, 500, 0.33, 'Stream spanning over 200 degrees of sky, bent by the pull of the Large Magellanic Cloud.');
       stream('Palomar 5 tidal tails', [[352, 44, 23500], [357, 45.5, 22200], [0.85, 45.9, 21500], [5, 46.5, 20800], [10, 46, 20000]], 900, 70, 0.15, 'Two thin tails of stars pulled out of the globular cluster Palomar 5.');
+      stream('ATLAS-Aliqa Uma stream', [[95.7, -82.0, 23000], [193.2, -84.1, 23000], [228.2, -75.5, 23000], [236.4, -66.5, 23000]], 700, 90, 0.5, 'Thin stream with a kink, probably perturbed by the Sagittarius dwarf.');
+      stream('Jhelum stream', [[355.3, -44.6, 13000], [345.7, -53.6, 13000], [332.0, -60.2, 13000], [314.2, -64.4, 13000]], 800, 150, 0.4, 'Southern stream with a narrow and a broad component.');
+      stream('Indus stream', [[347.4, -47.2, 16600], [333.3, -50.8, 16600], [317.6, -49.5, 16600]], 700, 240, 0.28, 'Broad southern stream from a disrupted dwarf galaxy.');
+      stream('Phoenix stream', [[295.2, -59.7, 19000], [286.2, -65.7, 19000], [270.7, -70.4, 19000]], 500, 50, 0.9, 'Debris of the most metal-poor globular cluster known.');
+      stream('Tucana III stream', [[319.5, -55.0, 25000], [315.1, -56.2, 25000], [310.2, -57.1, 25000]], 500, 60, 0.7, 'Short tidal tails on both sides of the Tucana III dwarf.');
+      stream('Ophiuchus stream', [[3.8, 32.2, 9000], [4.9, 31.5, 9000], [6.2, 30.7, 9000]], 400, 15, 0.2, 'Very short, thin stream above the bulge.');
       for (let i = 0; i < 2600; i++) { const th = rnd(TAU), r = (8.2 + 5 * (1 - Math.cos(th))) * kpc; _b.set(R0 - r * Math.cos(th), r * Math.sin(th) * 0.87, -r * Math.sin(th) * 0.5); jit(900); put('th', _b, rnd(0.96, 1.0), 0.75, rnd(0.25, 0.5)); }
       feat('Helmi streams', V().set(R0 + 18.2 * kpc, 300, 300), 2500, 'Debris of a dwarf galaxy on a steeply inclined orbit that passes through the solar neighbourhood.');
       for (let i = 0; i < 5000; i++) { const a = gauss() * 9, b = gauss() * 4.5; _b.set(R0 + (a * 0.82 - b * 0.57) * kpc, gauss() * 4 * kpc, -(a * 0.57 + b * 0.82) * kpc); put('th', _b, rnd(0.1, 0.14), 0.7, rnd(0.2, 0.42)); }
@@ -866,7 +877,73 @@ function galaxyWorld() {
       gp.push(pos.x, pos.y, pos.z); gc.push(c.r, c.g, c.b);
     }
     ptsOf(cp, cc, 16, 0.9, true); ptsOf(bp, bc, 3.2, 1, false); ptsOf(fp, fc, 1.8, 0.8, false); }
+  // ---- extended catalogue: supernova remnants, pulsars, molecular clouds, bubbles, Local Group and nearby galaxies
+  const gals = [], spinners = [], addO = (name, pos, rad, desc, kind, extra) => { const o = { name, pos, rad, desc, kind, seen: false, ...lbd(pos), ...extra }; objs.push(o); return o; };
+  const exempt = m => { PM.pop(); return m; };          // not dimmed with distance from the Galactic Centre
+  { const sp = [], sc = [];                              // supernova remnants: filamentary shells
+    for (const [name, l, b, d, r, desc] of SNRS) { const pos = gal(l, b, d, V()), R = Math.max(r, 8) * PC, k1 = rnd(3, 7), k2 = rnd(3, 7), ph = rnd(TAU);
+      addO(name, pos, Math.max(R * 1.6, 500), 'Supernova remnant. ' + desc, 'snr');
+      for (let i = 0; i < 1400; i++) { _a.set(gauss(), gauss(), gauss()).normalize(); const f = Math.sin(_a.x * k1 + ph) * Math.sin(_a.y * k2 + _a.z * k1);
+        if (Math.abs(f) > 0.5 && rnd() < 0.8) { i--; _a.set(gauss(), gauss(), gauss()).normalize(); }        // points bunch along filaments
+        _b.copy(_a).multiplyScalar(R * (1 + gauss() * 0.05)).add(pos); c.setHSL(f > 0 ? rnd(0.97, 1.02) % 1 : rnd(0.47, 0.55), 0.85, rnd(0.4, 0.65)); sp.push(_b.x, _b.y, _b.z); sc.push(c.r, c.g, c.b); }
+      gp.push(pos.x, pos.y, pos.z); gc.push(1, 0.5, 0.45); }
+    ptsOf(sp, sc, 7, 0.7, true); }
+  { const beamG = new THREE.ConeGeometry(4, 150, 12, 1, true); beamG.translate(0, -75, 0); const cone2 = beamG.clone().rotateX(Math.PI); // pulsars, magnetars, X-ray binaries
+    for (const [name, l, b, d, type, desc] of X_COMPACT) { const pos = gal(l, b, d, V()), colr = { psr: 0xa8e8ff, mag: 0xff8cf0, xrb: 0xffc890 }[type];
+      addO(name, pos, 700, { psr: 'Pulsar. ', mag: 'Magnetar. ', xrb: 'X-ray binary. ' }[type] + desc, 'psr');
+      for (const [k, op] of [[50, 1], [260, 0.16]]) { const gl = new THREE.Sprite(new THREE.SpriteMaterial({ map: dotTexture, color: colr, transparent: true, opacity: op, blending: THREE.AdditiveBlending, depthWrite: false, fog: false })); gl.scale.setScalar(k); gl.position.copy(pos); w.group.add(gl); }
+      if (type !== 'xrb') { const g = new THREE.Group(), bm = new THREE.MeshBasicMaterial({ color: colr, transparent: true, opacity: 0.3, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide, fog: false });
+        const a = new THREE.Group(); a.add(new THREE.Mesh(beamG, bm), new THREE.Mesh(cone2, bm)); a.rotation.z = 1.0; g.add(a); g.position.copy(pos); g.rotation.x = rnd(-0.5, 0.5); w.group.add(g); spinners.push([g, type === 'mag' ? 1.2 : rnd(4, 9)]); }
+      gp.push(pos.x, pos.y, pos.z); gc.push(0.6, 0.9, 1); } }
+  { const mp = [], mc = [], ep = [], ec = [];           // molecular clouds: dark clumpy dust with a few embedded young stars
+    for (const [name, l, b, d, r, desc] of MCLOUDS) { const pos = gal(l, b, d, V()), R = r * PC; addO(name, pos, Math.max(R * 1.3, 500), 'Molecular cloud. ' + desc, 'mcloud');
+      const ax = V().set(gauss(), gauss() * 0.3, gauss()).normalize();
+      for (let i = 0; i < 90; i++) { _b.set(gauss(), gauss(), gauss()).multiplyScalar(R * 0.3).addScaledVector(ax, gauss() * R * 0.6).add(pos); const g = rnd(0.02, 0.07); mp.push(_b.x, _b.y, _b.z); mc.push(g * 1.5, g * 1.1, g);
+        if (i % 9 === 0) { ep.push(_b.x, _b.y, _b.z); c.setHSL(rnd(0.0, 0.08), 0.9, 0.6); ec.push(c.r, c.g, c.b); } } }
+    ptsOf(mp, mc, 260, 0.4, true, THREE.NormalBlending, -1); ptsOf(ep, ec, 14, 0.8, true); }
+  const ovX = w.group.children.length;
+  for (const [name, l, b, d, r, desc, fill, hue] of BUBBLES) {                                           // bubbles, shells, high-velocity clouds
+    const pos = gal(l, b, d, V()), R = r * PC, bp = [], bc = []; addO(name, pos, Math.max(R * (fill ? 0.8 : 1.1), 500), desc, 'bubble');
+    for (let i = 0; i < (fill ? 500 : 900); i++) { _a.set(gauss(), gauss() * (name.includes('Molecular Zone') || name.includes('Stellar Disc') ? 0.15 : 1), gauss()); if (!fill) _a.normalize().multiplyScalar(1 + gauss() * 0.06); else _a.multiplyScalar(0.45);
+      _b.copy(_a).multiplyScalar(R).add(pos); c.setHSL(hue + rnd(-0.03, 0.03), 0.75, rnd(0.3, 0.55)); bp.push(_b.x, _b.y, _b.z); bc.push(c.r, c.g, c.b); }
+    ptsOf(bp, bc, R * (fill ? 0.5 : 0.35), fill ? 0.06 : 0.035, true, THREE.AdditiveBlending, -3); }
+  { const sgr = objs.find(o => o.name === 'Sagittarius A*');                                              // S-star orbits around Sagittarius A* and the Radio Arc filaments
+    if (sgr) { const lm = new THREE.LineBasicMaterial({ color: 0x9fd0ff, transparent: true, opacity: 0.5, blending: THREE.AdditiveBlending, depthWrite: false, fog: false });
+      for (let k = 0; k < 9; k++) { const a = rnd(450, 1300), e = rnd(0.3, 0.9), n = V().set(gauss(), gauss(), gauss()).normalize(), u = V().crossVectors(n, Y).normalize(), v = V().crossVectors(n, u), pts = [];
+        for (let i = 0; i <= 80; i++) { const th = i / 80 * TAU, rr = a * (1 - e * e) / (1 + e * Math.cos(th)); pts.push(sgr.pos.clone().addScaledVector(u, rr * Math.cos(th)).addScaledVector(v, rr * Math.sin(th))); }
+        const ln = new THREE.Line(new THREE.BufferGeometry().setFromPoints(pts), lm); ln.frustumCulled = false; w.group.add(ln);
+        const st = new THREE.Sprite(new THREE.SpriteMaterial({ map: dotTexture, color: 0xbfdcff, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, fog: false })); st.scale.setScalar(45); st.position.copy(pts[40]); w.group.add(st); }
+      const arc = gal(0.18, -0.05, 8200, V()), fm = new THREE.LineBasicMaterial({ color: 0xffc070, transparent: true, opacity: 0.6, blending: THREE.AdditiveBlending, depthWrite: false, fog: false });
+      for (let k = 0; k < 14; k++) { const o2 = arc.clone().add(V().set(gauss() * 40, 0, gauss() * 40)), pts = []; for (let i = 0; i <= 12; i++) pts.push(o2.clone().add(V().set(Math.sin(i * 0.3 + k) * 6, (i / 12 - 0.5) * 400, 0))); const ln = new THREE.Line(new THREE.BufferGeometry().setFromPoints(pts), fm); ln.frustumCulled = false; w.group.add(ln); }
+      addO('Radio Arc filaments', arc, 500, 'Bundle of magnetised radio filaments standing perpendicular to the galactic plane.', 'bubble'); } }
+  { const ex = w.group.children.slice(ovX); overlays.push(...ex); for (const o of ex) o.userData.ov = true; }
+  // galaxies: Milky Way satellites, the Local Group and nearby groups out to the Virgo Cluster (positions real, shapes procedural)
+  { const INCL = { 'Andromeda': 77, 'Triangulum': 54, 'Sombrero': 84, 'NGC 4945': 80, 'NGC 55': 82, 'NGC 253': 78, 'Cigar': 80, 'M101': 18, 'M74': 15, 'M51': 22, 'M83': 24, 'NGC 6946': 30, 'M100': 30, 'IC 342': 25, 'NGC 3109': 80 };
+    X_GALAXIES.forEach(([name, l, b, d, type, rk, desc], gi) => {
+      const pos = gal(l, b, d, V()), R = rk * 1000 * PC, los = pos.clone().normalize(), h = k => { const q = Math.sin(gi * 127.1 + k * 311.7) * 43758.5453; return q - Math.floor(q); };
+      let inc = Math.acos(h(1)); for (const k in INCL) if (name.includes(k)) inc = INCL[k] * Math.PI / 180;
+      const perp = V().set(h(2) - 0.5, h(3) - 0.5, h(4) - 0.5).cross(los).normalize(), n = los.clone().multiplyScalar(Math.cos(inc)).addScaledVector(perp, Math.sin(inc)), e1 = V().crossVectors(n, los.clone().add(perp)).normalize(), e2 = V().crossVectors(n, e1);
+      const N = { S: 9000, E: 6000, I: 3500, d: 1500 }[type] * (rk > 20 ? 3 : 1), P2 = [], C2 = [], pitch = Math.tan((14 + 10 * h(5)) * Math.PI / 180), arms = h(6) < 0.7 ? 2 : 3;
+      for (let i = 0; i < N; i++) {
+        if (type === 'S') { const u = rnd();
+          if (u < 0.16) { _b.set(0, 0, 0).addScaledVector(e1, gauss() * R * 0.09).addScaledVector(e2, gauss() * R * 0.09).addScaledVector(n, gauss() * R * 0.06); c.setHSL(rnd(0.08, 0.13), 0.7, rnd(0.45, 0.7)); }
+          else { const r = Math.min(-Math.log(rnd() + 1e-6) * R * 0.27 + R * 0.05, R * 1.25), th = u < 0.45 ? rnd(TAU) : Math.floor(rnd() * arms) * TAU / arms + Math.log(r / (R * 0.06)) / pitch + gauss() * 0.28;
+            _b.set(0, 0, 0).addScaledVector(e1, r * Math.cos(th)).addScaledVector(e2, r * Math.sin(th)).addScaledVector(n, gauss() * R * 0.015);
+            if (u < 0.45) c.setHSL(rnd(0.09, 0.15), 0.4, rnd(0.3, 0.5)); else if (rnd() < 0.07) c.setHSL(0.93, 0.9, 0.6); else c.setHSL(rnd(0.58, 0.64), 0.6, rnd(0.45, 0.75)); } }
+        else if (type === 'E') { _b.set(0, 0, 0).addScaledVector(e1, gauss() * R * 0.3).addScaledVector(e2, gauss() * R * 0.3).addScaledVector(n, gauss() * R * 0.22).multiplyScalar(Math.pow(rnd(), 1.5) * 1.6); c.setHSL(rnd(0.07, 0.12), 0.65, rnd(0.4, 0.7)); }
+        else { _b.set(0, 0, 0).addScaledVector(e1, gauss() * R * 0.42).addScaledVector(e2, gauss() * R * (type === 'I' ? 0.25 : 0.36)).addScaledVector(n, gauss() * R * 0.2);
+          if (type === 'I') c.setHSL(rnd() < 0.1 ? 0.93 : rnd(0.57, 0.64), 0.6, rnd(0.4, 0.7)); else c.setHSL(rnd(0.1, 0.15), 0.35, rnd(0.35, 0.6)); }
+        P2.push(_b.x, _b.y, _b.z); C2.push(c.r, c.g, c.b); }
+      const pts = exempt(ptsOf(P2, C2, 1.7, 0.5, false)); pts.position.copy(pos);
+      const gl = new THREE.Sprite(new THREE.SpriteMaterial({ map: dotTexture, color: type === 'S' || type === 'I' ? 0xcfd8ff : 0xffdcb0, transparent: true, opacity: 0.2, blending: THREE.AdditiveBlending, depthWrite: false, fog: false })); gl.scale.setScalar(R * (type === 'S' ? 1.1 : 1.5)); gl.position.copy(pos); w.group.add(gl);
+      gals.push({ pos, R, pts, gl, o: addO(name, pos, R * 1.1, { S: 'Spiral galaxy. ', E: 'Elliptical galaxy. ', I: 'Irregular galaxy. ', d: 'Dwarf galaxy. ' }[type] + desc, 'galaxy', { big: rk >= 8 }) }); });
+    const m87 = objs.find(o => o.name === 'M87*');                                                       // the M87 jet
+    if (m87) { const jp = [], jc = [], dir = V().set(0.5, 0.7, -0.5).normalize(); for (let i = 0; i < 1500; i++) { const u = Math.pow(rnd(), 1.6), kn = 1 + 0.6 * Math.sin(u * 40); _b.copy(m87.pos).addScaledVector(dir, 150 + u * 9000); _b.x += gauss() * (20 + u * 260); _b.y += gauss() * (20 + u * 260); _b.z += gauss() * (20 + u * 260); jp.push(_b.x, _b.y, _b.z); c.setHSL(0.6, 0.8, 0.45 * kn * (1 - 0.6 * u)); jc.push(c.r, c.g, c.b); }
+      exempt(ptsOf(jp, jc, 26, 0.3, true)); m87.desc = 'Supermassive black hole of 6.5 billion solar masses, the first ever imaged. Its jet is 1.5 kpc long.'; } }
   ptsOf(gp, gc, 6, 0.5, false);
+  // faint procedural background galaxies, visible once outside the Milky Way
+  const bgGal = (() => { const bp = [], bc = []; for (let i = 0; i < 2600; i++) { _a.set(gauss(), gauss(), gauss()).normalize().multiplyScalar(3e8); bp.push(_a.x, _a.y, _a.z); c.setHSL(rnd(0.05, 0.16), 0.5, rnd(0.15, 0.5)); bc.push(c.r, c.g, c.b); } return exempt(ptsOf(bp, bc, 2, 0, false)); })();
+  const bulge = [[9000 * PC, 0.22], [4000 * PC, 0.3]].map(([k, op]) => { const gl = new THREE.Sprite(new THREE.SpriteMaterial({ map: dotTexture, color: 0xffd9a8, transparent: true, opacity: op, blending: THREE.AdditiveBlending, depthWrite: false, fog: false })); gl.scale.set(k, k * 0.62, 1); gl.position.set(R0, 0, 0); gl.userData.op = op; w.group.add(gl); return gl; });
   const sunLight = new THREE.PointLight(0xfff4e0, 3, 0, 0); w.group.add(sunLight);
 
   let nearBody = null, target = null, list = [];
@@ -887,7 +964,8 @@ function galaxyWorld() {
   };
   const marks = objs.filter(o => (o.mark || ['cloud', 'cluster'].includes(o.kind)) && !o.sys && !o.hole), syss = objs.filter(o => o.sys), holes = objs.filter(o => o.hole), fams = objs.filter(o => o.fam), every = objs.filter(o => o.mark || o.fam || o.kind === 'cloud' || o.kind === 'cluster');
   w.select = name => (target = objs.find(o => o.name === name) ?? target);
-  let labelMode = 0, ovOn = true;
+  const galsL = objs.filter(o => o.kind === 'galaxy').sort((a, b) => a.d - b.d), remL = objs.filter(o => o.kind === 'snr' || o.kind === 'psr'), xtra = objs.filter(o => ['galaxy', 'snr', 'psr', 'mcloud', 'bubble'].includes(o.kind));
+  let labelMode = 0, ovOn = true, chartZoom = 0, chartSize = 0, dNear = 0;
   w.onKey = code => {
     if (code === 'KeyL') { labelMode = (labelMode + 1) % 3; w.note = ['LABELS: ALL', 'LABELS: TARGET ONLY', 'LABELS: OFF'][labelMode]; }
     if (code === 'KeyO') { ovOn = !ovOn; for (const o of overlays) o.visible = ovOn; w.note = ovOn ? 'OVERLAYS ON: STREAMS, RIDGE LINES, BUBBLES' : 'OVERLAYS OFF'; }
@@ -896,14 +974,24 @@ function galaxyWorld() {
     if (code === 'KeyU') target = syss[(syss.indexOf(target) + 1) % syss.length];
     if (code === 'KeyJ') target = fams[(fams.indexOf(target) + 1) % fams.length];
     if (code === 'KeyH') target = holes[(holes.indexOf(target) + 1) % holes.length];
+    if (code === 'KeyK') target = galsL[(galsL.indexOf(target) + 1) % galsL.length];
+    if (code === 'KeyN') target = remL[(remL.indexOf(target) + 1) % remL.length];
+    if (code === 'KeyV') { chartZoom = (chartZoom + 1) % 6; w.note = 'CHART: ' + ['AUTO', '6 KPC AROUND YOU', 'MILKY WAY', 'HALO AND SATELLITES', 'LOCAL GROUP', 'OUT TO THE VIRGO CLUSTER'][chartZoom]; }
+    if (code === 'KeyZ') { chartSize = (chartSize + 1) % 3; w.note = 'CHART ' + ['NORMAL', 'LARGE', 'OFF'][chartSize]; }
   };
   w.tick = (dt, t, game) => {
     const p = game.player.pos; for (let i = 0; i < pending.length; i++) if (pending[i].centre.distanceToSquared(p) < 6e8) { pending.splice(i, 1)[0].build(); break; }
     const near = pano ? 1 - THREE.MathUtils.smoothstep(p.length() / PC, 300, 2500) : 0;       // 1 in the solar neighbourhood, where the real sky panorama is valid
-    if (pano) { pano.position.copy(p); pano.visible = near > 0.01; pano.material.uniforms.uFade.value = near; w.sky.material.uniforms.uStars.value = 1 - near; }
+    if (pano) { pano.position.copy(p); pano.visible = near > 0.01; pano.material.uniforms.uFade.value = near; }
     const dGC = Math.hypot(p.x - R0, p.y, p.z), far2 = Math.min(1, (9e4 / dGC) ** 2);
     for (const [m, base] of PM) m.material.opacity = base * far2 * (m.userData.ov ? (face ? 0.3 : 1) * (1 - 0.8 * near) : 1);     // distant swarms would otherwise pile up into white squares
-    discMat.opacity = (face ? 0.62 : 0.32) * clamp01((Math.abs(p.y) - 4000) / (face ? 25000 : 40000));
+    w.sky.material.uniforms.uStars.value = (1 - near) * (1 - 0.85 * clamp01((dGC - 3e5) / 5e5));
+    dNear = dGC; for (const g of gals) { const dd = g.pos.distanceTo(p); dNear = Math.min(dNear, dd); const k = clamp(g.R / dd * 6, 0.05, 0.85); const ins = clamp01(dd / (g.R * 1.3)); g.pts.material.opacity = k * (0.35 + 0.65 * ins); g.gl.material.opacity = 0.3 * k * ins * ins * ins; }
+    w.warp = 110 * clamp(dNear / 3e5, 1, 4000);          // warp gets faster in intergalactic space
+    bgGal.position.copy(p); bgGal.material.opacity = 0.6 * clamp01((dGC - 5e4) / 3e5);
+    for (const g of bulge) g.material.opacity = g.userData.op * (1 - near) * clamp(dGC / 6e4, 0.06, 1) * clamp(8e5 / dGC, 0.1, 1);
+    for (const [g, sp] of spinners) g.rotation.y = t * sp;
+    discMat.opacity = (face ? 0.62 : 0.32) * clamp01((Math.abs(p.y) - 1500) / (face ? 12000 : 40000)) * clamp(1.5e6 / dGC, 0.25, 1);
     starField.material.opacity = (face ? 0.22 + 0.33 * clamp01(Math.abs(p.y) / 30000) : 0.85) * clamp(4e4 / dGC, face ? 0.04 : 0.22, 1) * (1 - near);   // edge-on, the stacked points would burn out to a white line
     for (const o of overlays) if (o.isLine) o.material.opacity = (o.userData.op ??= o.material.opacity) * (1 - 0.85 * near);
     hazeM.opacity = 0.03 * (1 - 0.85 * near) * Math.max(far2, 0.15); dustM.opacity = 0.6 * (1 - 0.85 * near);   // keep the core from washing out to white in far views
@@ -913,21 +1001,21 @@ function galaxyWorld() {
     list = objs.filter(o => o.dist > 300).sort((a, b) => a.dist - b.dist).slice(0, 12);
     for (const o of objs) if (o.kind === 'cloud' && o.dist > 300 && !list.includes(o)) list.push(o);
     const sgr = objs.find(o => o.name === 'Sagittarius A*'); if (!list.includes(sgr)) list.push(sgr);
-    if (!target || (!list.includes(target) && !every.includes(target)) || (!list.includes(target) && target.dist < target.rad)) target = list.find(o => !o.seen) ?? list[0];
+    if (!target || (!list.includes(target) && !every.includes(target) && !xtra.includes(target)) || (!list.includes(target) && target.dist < target.rad)) target = list.find(o => !o.seen) ?? list[0];
     for (const o of objs) if (!o.seen && o.dist < o.rad && game.running) { o.seen = true; game.score += 100; game.say(`ARRIVED: ${o.name.toUpperCase()}  +100`, 4); w.info = o; }
     let ns = null; for (const o of objs) if (o.kind === 'star' && (!ns || o.dist < ns.dist)) ns = o;
     sunLight.position.copy(ns.pos);
   };
   w.hud = (ctx, proj, W, H, pl) => {
     const p = pl.pos, d = p.length() / PC, l = (Math.atan2(-p.z, p.x) * 180 / Math.PI + 360) % 360, b = d > 1e-6 ? Math.asin(clamp(p.y / (d * PC), -1, 1)) * 180 / Math.PI : 0;
-    const fmt = v => v >= 1000 ? (v / 1000).toFixed(2) + ' kpc' : v.toFixed(v < 10 ? 1 : 0) + ' pc';
-    ctx.fillStyle = '#9cf'; ctx.fillText(`GALACTIC  l ${l.toFixed(1)}°  b ${b.toFixed(1)}°  ${fmt(d)} from Sol   ·   SHIFT warp · T/Y/U/J/H select · G jump · L labels · O overlays`, 24, 66);
+    const fmt = v => v >= 1e6 ? (v / 1e6).toFixed(2) + ' Mpc' : v >= 1000 ? (v / 1000).toFixed(v >= 1e5 ? 0 : 2) + ' kpc' : v.toFixed(v < 10 ? 1 : 0) + ' pc';
+    ctx.fillStyle = '#9cf'; ctx.fillText(`GALACTIC  l ${l.toFixed(1)}°  b ${b.toFixed(1)}°  ${fmt(d)} from Sol   ·   SHIFT warp · T/Y/U/J/H/K/N select · G jump · L labels · O overlays · V/Z chart`, 24, 66);
     const boxes = [], clash = (x, y, wd) => { for (const q of boxes) if (x < q[0] + q[2] && x + wd > q[0] && Math.abs(y - q[1]) < 16) return true; boxes.push([x, y, wd]); return false; };
     for (const o of labelMode === 2 ? [] : [target, ...list.filter(q => q !== target)]) {         // target first, then nearest; overlapping labels are dropped
       if (!o) continue; const tg = o === target; if (labelMode === 1 && !tg) continue;
       const s = proj(o.pos); if (!s.front || s.x < 0 || s.x > W || s.y < 0 || s.y > H) continue;
       const txt = `${o.name}  ${fmt(o.dist / PC)}`, hide = clash(s.x - 10, s.y, ctx.measureText(txt).width + 30) && !tg;
-      ctx.strokeStyle = tg ? '#ff6' : o.kind === 'nebula' ? '#f7a' : o.kind === 'cloud' ? '#7fd' : o.kind === 'cluster' ? '#fd8' : o.kind === 'planet' ? '#6f6' : '#8cf'; ctx.globalAlpha = hide ? 0.35 : 1; const r = hide ? 4 : 9;
+      ctx.strokeStyle = tg ? '#ff6' : o.kind === 'nebula' ? '#f7a' : o.kind === 'cloud' ? '#7fd' : o.kind === 'cluster' ? '#fd8' : o.kind === 'planet' ? '#6f6' : o.kind === 'galaxy' ? '#fc9' : o.kind === 'snr' ? '#f86' : '#8cf'; ctx.globalAlpha = hide ? 0.35 : 1; const r = hide ? 4 : 9;
       ctx.beginPath(); ctx.moveTo(s.x, s.y - r); ctx.lineTo(s.x + r, s.y); ctx.lineTo(s.x, s.y + r); ctx.lineTo(s.x - r, s.y); ctx.closePath(); ctx.stroke(); ctx.globalAlpha = 1;
       if (!hide) { ctx.fillStyle = tg ? '#ff6' : o.seen ? '#789' : '#cde'; ctx.fillText(txt, s.x + 14, s.y); }
     }
@@ -937,14 +1025,23 @@ function galaxyWorld() {
       ctx.fillStyle = '#ff6'; ctx.fillText(`TARGET  ${target.name}   ${fmt(target.dist / PC)}   (l ${target.l.toFixed(1)}°, b ${target.b.toFixed(1)}°, ${fmt(target.d)} from Sol)`, 24, 86);
       if (target.desc) { ctx.fillStyle = '#abc'; ctx.fillText(target.desc, 24, 104); }
     }
-    // galaxy chart (top-down, Sun-centred zoom when near home, whole disc otherwise)
-    const MS = Math.min(300, H * 0.36), mx = W - MS - 20, my = H - MS - 20, [px, py] = m2c(p.x, p.z);
-    ctx.globalAlpha = 0.85; ctx.drawImage(mapC, mx, my, MS, MS); ctx.globalAlpha = 1; ctx.strokeStyle = '#356'; ctx.strokeRect(mx, my, MS, MS);
-    const dot = (wx, wz, col, r) => { const [a, bq] = m2c(wx, wz); if (a < 0 || a > 1024 || bq < 0 || bq > 1024) return; ctx.fillStyle = col; ctx.fillRect(mx + a / 1024 * MS - r, my + bq / 1024 * MS - r, 2 * r, 2 * r); };
-    for (const o of every) dot(o.pos.x, o.pos.z, o.kind === 'cloud' ? '#7fd' : o.sys ? '#6f6' : o.hole ? '#f6f' : o.fam ? '#fff' : '#fd8', 1);
-    dot(0, 0, '#ff4', 2); if (target) dot(target.pos.x, target.pos.z, '#ff6', 3);
-    ctx.strokeStyle = '#fff'; ctx.beginPath(); ctx.arc(mx + clamp(px, 0, 1024) / 1024 * MS, my + clamp(py, 0, 1024) / 1024 * MS, 5, 0, TAU); ctx.stroke();
-    ctx.fillStyle = '#9cf'; ctx.fillText('GALAXY CHART  46 kpc  (yellow = Sol)', mx, my - 6);
+    // galaxy chart (top-down): V cycles the scale (auto by default), Z the size
+    const dG = Math.hypot(p.x - R0, p.y, p.z), cz = chartZoom || (dG < 3e5 ? 2 : dG < 2e6 ? 3 : dG < 1.6e7 ? 4 : 5), S = [0, 6000, 46000, 300000, 2.4e6, 4e7][cz];
+    const MS = [Math.min(420, H * 0.45), Math.min(820, H * 0.82), 0][chartSize];
+    if (MS) { const mx = W - MS - 20, my = H - MS - 20, cx = cz === 1 ? p.x : R0, cy = cz === 1 ? p.z : 0, m = (wx, wz) => [mx + MS / 2 + (wx - cx) / PC / S * MS, my + MS / 2 + (wz - cy) / PC / S * MS];
+      ctx.save(); ctx.beginPath(); ctx.rect(mx, my, MS, MS); ctx.clip(); ctx.fillStyle = 'rgba(0,2,8,0.82)'; ctx.fillRect(mx, my, MS, MS);
+      const [gx, gy] = m(R0, 0), q = MAPS / S * MS; if (q > 3) { ctx.globalAlpha = 0.9; ctx.drawImage(mapC, gx - q / 2, gy - q / 2, q, q); ctx.globalAlpha = 1; }
+      const dot = (wx, wz, col, r) => { const [a, bq] = m(wx, wz); ctx.fillStyle = col; ctx.fillRect(a - r, bq - r, 2 * r, 2 * r); return [a, bq]; };
+      if (cz < 4) for (const o of every) dot(o.pos.x, o.pos.z, o.kind === 'cloud' ? '#7fd' : o.sys ? '#6f6' : o.hole ? '#f6f' : o.fam ? '#fff' : '#fd8', cz === 1 ? 1.5 : 1);
+      ctx.font = '11px monospace'; const lb = [], free = (a, bq) => { for (const q of lb) if (Math.abs(q[0] - a) < 70 && Math.abs(q[1] - bq) < 11) return false; lb.push([a, bq]); return true; };
+      for (const o of xtra) { const g = o.kind === 'galaxy'; if (!g && cz > 3) continue; const [a, bq] = dot(o.pos.x, o.pos.z, g ? '#fc9' : o.kind === 'snr' ? '#f86' : o.kind === 'psr' ? '#9ef' : o.kind === 'mcloud' ? '#a86' : '#7ad', g ? Math.max(1.5, Math.min(6, o.rad / PC / S * MS)) : 1);
+        if (g && (cz === 3 ? o.d < 3e5 : cz === 4 ? o.big && o.d < 2.4e6 : cz === 5 && o.big && o.d > 1.5e6) && free(a, bq)) { ctx.fillStyle = '#cba'; ctx.fillText(o.name.replace(/ \(.*\)| Galaxy| Dwarf/g, ''), a + 5, bq + 3); } }
+      if (cz === 1 || (cz === 2 && chartSize === 1)) { ctx.fillStyle = '#9ab'; for (const o of list.slice(0, cz === 1 ? 10 : 5)) { const [a, bq] = m(o.pos.x, o.pos.z); ctx.fillText(o.name, a + 5, bq + 3); } }
+      if (cz > 3) { ctx.fillStyle = '#cdf'; ctx.fillText('Milky Way', gx + 5, gy + 3); dot(R0, 0, '#cdf', 2); } else dot(0, 0, '#ff4', 2);
+      if (target) { const [a, bq] = dot(target.pos.x, target.pos.z, '#ff6', 3); ctx.strokeStyle = '#ff6'; ctx.strokeRect(a - 6, bq - 6, 12, 12); }
+      const [px, py] = m(p.x, p.z); ctx.strokeStyle = '#fff'; ctx.lineWidth = 1.5; ctx.beginPath(); ctx.arc(clamp(px, mx + 5, mx + MS - 5), clamp(py, my + 5, my + MS - 5), 5, 0, TAU); ctx.stroke();
+      ctx.restore(); ctx.strokeStyle = '#356'; ctx.strokeRect(mx, my, MS, MS);
+      ctx.fillStyle = '#9cf'; ctx.fillText(`CHART  ${fmt(S)} across${chartZoom ? '' : ' (auto)'}  ·  V zoom  ·  Z size`, mx, my - 6); }
     if (Math.abs(p.y) > 15000 && labelMode === 0) for (const A of ARMS) { armPt(A, A[2], 0, _a); const s2 = proj(_a); if (s2.front && s2.x > 0 && s2.x < W && s2.y > 0 && s2.y < H) { ctx.fillStyle = '#6a8'; ctx.fillText(A[0], s2.x, s2.y); } }
   };
   return w;
