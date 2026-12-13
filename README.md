@@ -23,3 +23,9 @@ The Milky Way mode reaches past the Galaxy to its satellites, the Local Group (A
 - `data/extra.js` (built by `tools/build_extra.py`): galaxies, extra globular and open clusters, pulsars, magnetars and X-ray binaries. Sky positions come from CDS Sesame / SIMBAD; distances and sizes are literature values entered by hand.
 - `data/features.js`: supernova remnants, molecular clouds, bubbles, shells and high-velocity clouds, entered by hand with approximate positions and sizes.
 - Galaxy shapes, orientations and the M87 jet direction are procedural, not survey data.
+
+## Solar neighbourhood
+
+- The Local Bubble is drawn as an irregular cavity with its chimney toward the halo and its tunnels (the Mirzam / Beta Canis Majoris tunnel, Lupus, Pavo, Centaurus). Its shape is a sketch from published descriptions, not the measured dust map.
+- `data/local.js` (built by `tools/build_local.py`): 117 bright and nearby stars with position, parallax distance and spectral type from SIMBAD.
+- OB associations and nearby moving groups in `data/features.js` are hand-entered approximate positions.

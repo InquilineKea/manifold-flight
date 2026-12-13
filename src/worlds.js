@@ -1,9 +1,10 @@
 import * as THREE from 'three';
 import { NEBULAE, STARS, CLUSTERS, SYSTEMS, HOLES, FAMOUS } from '../data/galaxy.js';
 import { X_GALAXIES, X_CLUSTERS, X_COMPACT } from '../data/extra.js';
-import { SNRS, MCLOUDS, BUBBLES } from '../data/features.js';
+import { SNRS, MCLOUDS, BUBBLES, ASSOCS, LB_TUNNELS } from '../data/features.js';
+import { X_STARS } from '../data/local.js';
 import { CATALOG } from '../data/catalog.js';
-CLUSTERS.push(...X_CLUSTERS);
+CLUSTERS.push(...X_CLUSTERS, ...ASSOCS);
 { const i = STARS.findIndex(r => r[0] === 'Crab Pulsar'); if (i >= 0) { const r = STARS.splice(i, 1)[0]; X_COMPACT.push([r[0], r[1], r[2], r[3], 'psr', 'Neutron star spinning 30 times a second at the heart of the Crab Nebula.']); } }   // it is a pulsar, not a black hole
 { const m = X_GALAXIES.find(g => g[0].includes('M87')); if (m) HOLES.push(['M87*', m[1], m[2], m[3], 'hole', 0xffb060, '']); }
 // catalogue positions (SIMBAD / NASA Exoplanet Archive) replace the hand-entered l, b and, where given, distance
@@ -639,25 +640,26 @@ function galaxyWorld() {
   // undulating above and below the plane (damped sinusoid, ~160 pc amplitude; after Alves et al. 2020, approximate)
   const rw = u => _b.set((-850 + 1110 * u) * PC, 160 * Math.exp(-1.1 * u) * Math.sin(TAU * (0.2 + u * 1.25)) * PC, -(-850 + 2330 * u) * PC);
   for (let i = 0; i < 240; i++) {
-    rw(i / 239); _a.copy(_b); clump(_a, 9, 26 * PC, wp, wc, () => c.setHSL(rnd(0.5, 0.58), 0.8, rnd(0.3, 0.6)));
+    rw(i / 239); _a.copy(_b); const kn = 0.5 + hash2(i * 0.37, 3.1); _a.x += gauss() * 14 * PC; _a.y += gauss() * 10 * PC; _a.z += gauss() * 14 * PC;      // knotty, like the chain of clouds it is
+    clump(_a, Math.round(3 + 9 * kn * kn), (14 + 22 * kn) * PC, wp, wc, () => c.setHSL(rnd() < 0.25 ? rnd(0.93, 0.99) : rnd(0.5, 0.58), 0.6, rnd(0.2, 0.5)));
     if (i % 3 === 0) clump(_a, 5, 30 * PC, dp, dc, dustCol);
   }
   // the "Split": dust filament between the Local Arm and Sagittarius-Carina (after Lallement et al. 2019, approximate)
   for (let i = 0; i < 90; i++) { const u = i / 89; _a.set((250 + 500 * u) * PC, gauss() * 25 * PC, -(-900 + 2000 * u) * PC); clump(_a, 9, 40 * PC, dp, dc, dustCol); }
   const hazeM = ptsOf(hp, hc, 5200, 0.03, true, THREE.AdditiveBlending, -2).material;
   const dustM = ptsOf(dp, dc, 800, 0.6, true, THREE.NormalBlending, -1).material;
-  ptsOf(wp, wc, 420, 0.1, true);
+  ptsOf(wp, wc, 300, 0.1, true);
   // catalogued nebulae
   const objs = [], np = [], nc = [];
   for (const [name, l, b, d, desc] of NEBULAE) {
     const pos = gal(l, b, d, V()), cat = name.startsWith('Sh') ? 0 : name.startsWith('RCW') ? 1 : 2, rad = (12 + 26 * hash2(l, b)) * PC;
     objs.push({ name, pos, rad, desc, kind: 'nebula', l, b, d, seen: false });
-    for (let j = 0; j < 80; j++) {
-      const q = Math.pow(rnd(), 0.6) * rad; _a.set(gauss(), gauss() * 0.7, gauss()).normalize().multiplyScalar(q).add(pos); np.push(_a.x, _a.y, _a.z);
-      c.setHSL(cat === 2 ? rnd(0.0, 0.04) : rnd() < 0.2 ? rnd(0.55, 0.62) : rnd(0.9, 0.99), 0.85, rnd(0.25, 0.5)); nc.push(c.r, c.g, c.b);
+    for (let j = 0; j < 190; j++) {
+      const q = Math.pow(rnd(), 0.9) * rad * (1 + 0.5 * Math.sin(j * 0.7 + l)); _a.set(gauss(), gauss() * 0.7, gauss()).normalize().multiplyScalar(q).add(pos); np.push(_a.x, _a.y, _a.z);
+      c.setHSL(cat === 2 ? rnd(0.0, 0.04) : rnd() < 0.2 ? rnd(0.55, 0.62) : rnd(0.94, 1.02) % 1, 0.7, rnd(0.12, 0.42) * (1.3 - 0.8 * q / rad)); nc.push(c.r, c.g, c.b);
     }
   }
-  ptsOf(np, nc, 150, 0.32, true);
+  ptsOf(np, nc, 90, 0.3, true);
   { const fp = [], fc = []; for (const o of objs) { fp.push(o.pos.x, o.pos.y, o.pos.z); fc.push(1, 0.45, 0.6); } ptsOf(fp, fc, 5, 0.9, false); }   // beacons visible from afar
   const feat = (name, pos, rad, desc) => { const d = pos.length() / PC; objs.push({ name, pos: pos.clone(), rad: rad * PC, desc, kind: 'cloud', l: (Math.atan2(-pos.z, pos.x) * 180 / Math.PI + 360) % 360, b: Math.asin(pos.y / (d * PC)) * 180 / Math.PI, d, seen: false }); };
   feat('Radcliffe Wave (Orion)', rw(0.42), 60, 'Wave-shaped 2.7 kpc chain of star-forming gas. Follow it both ways.');
@@ -864,9 +866,9 @@ function galaxyWorld() {
     } }
   // clusters, OB associations, bright Orion stars and satellite galaxies
   { const cp = [], cc = [], bp = [], bc = [], fp = [], fc = [];
-    for (const [name, l, b, d, type] of CLUSTERS) {
-      const pos = gal(l, b, d, V()), T = { open: [420, 110, 0xbfd8ff, 'Open cluster.'], glob: [1500, 260, 0xffe2a8, 'Globular cluster in the halo.'], assoc: [520, 420, 0x9fc0ff, 'OB association: loose group of hot young stars.'], ostar: [1, 1, 0xaaccff, 'Blue supergiant in Orion.'], dwarf: [9000, d * 0.045 * PC, 0xdde4ff, 'Satellite galaxy of the Milky Way.'] }[type];
-      objs.push({ name, pos, rad: type === 'dwarf' ? T[1] : 700, desc: T[3], kind: type === 'ostar' ? 'ostar' : 'cluster', l, b, d, seen: false, mark: true }); c.set(T[2]);
+    for (const [name, l, b, d, type, xd] of CLUSTERS) {
+      const pos = gal(l, b, d, V()), T = { open: [420, 110, 0xbfd8ff, 'Open cluster.'], glob: [1500, 260, 0xffe2a8, 'Globular cluster in the halo.'], assoc: [520, 420, 0x9fc0ff, 'OB association: loose group of hot young stars.'], mg: [46, Math.max(90, d * 4), 0xffe0b8, 'Young moving group: stars born together and still drifting through space side by side.'], ostar: [1, 1, 0xaaccff, 'Blue supergiant in Orion.'], dwarf: [9000, d * 0.045 * PC, 0xdde4ff, 'Satellite galaxy of the Milky Way.'] }[type];
+      objs.push({ name, pos, rad: type === 'dwarf' ? T[1] : type === 'mg' ? 350 : 700, desc: xd ? T[3] + ' ' + xd : T[3], kind: type === 'ostar' ? 'ostar' : 'cluster', l, b, d, seen: false, mark: true }); c.set(T[2]);
       if (type === 'ostar') { for (const [k, op] of [[90, 0.9], [300, 0.12]]) { const gl = new THREE.Sprite(new THREE.SpriteMaterial({ map: dotTexture, color: T[2], transparent: true, opacity: op, blending: THREE.AdditiveBlending, depthWrite: false, fog: false })); gl.scale.setScalar(k); gl.position.copy(pos); w.group.add(gl); } }
       const far = type === 'dwarf';
       for (let j = 0; j < T[0]; j++) {
@@ -917,6 +919,38 @@ function galaxyWorld() {
       for (let k = 0; k < 14; k++) { const o2 = arc.clone().add(V().set(gauss() * 40, 0, gauss() * 40)), pts = []; for (let i = 0; i <= 12; i++) pts.push(o2.clone().add(V().set(Math.sin(i * 0.3 + k) * 6, (i / 12 - 0.5) * 400, 0))); const ln = new THREE.Line(new THREE.BufferGeometry().setFromPoints(pts), fm); ln.frustumCulled = false; w.group.add(ln); }
       addO('Radio Arc filaments', arc, 500, 'Bundle of magnetised radio filaments standing perpendicular to the galactic plane.', 'bubble'); } }
   { const ex = w.group.children.slice(ovX); overlays.push(...ex); for (const o of ex) o.userData.ov = true; }
+  // ---- solar neighbourhood: the Local Bubble as an irregular cavity with its tunnels and chimney, local interstellar clouds, nearby stars
+  { const tun = LB_TUNNELS.map(([name, l, b, len, wd, desc]) => ({ name, len, wd: wd * Math.PI / 180, desc, dir: gal(l, b, 0.1, V()).normalize() })), gc0 = gal(340, 0, 0.1, V()).normalize();
+    const lbR = dir => { let r = (95 - 28 * dir.dot(gc0)) * (1 + 0.1 * Math.sin(dir.x * 7 + 1) * Math.sin(dir.z * 6 + dir.y * 5));        // nearer wall toward Sco-Cen, lumpy
+      for (const t of tun) { const k = Math.exp(-Math.pow(Math.acos(clamp(dir.dot(t.dir), -1, 1)) / t.wd, 4)); r += Math.max(0, t.len - r) * k; } return r; };
+    const sp = [], sc = [], dp = [], dc = [];
+    for (let i = 0; i < 11000; i++) { _a.set(gauss(), gauss(), gauss()).normalize(); const r = lbR(_a) * PC;
+      _b.copy(_a).multiplyScalar(r * (1 + gauss() * 0.025)); sp.push(_b.x, _b.y, _b.z); c.setHSL(rnd(0.62, 0.72), 0.7, rnd(0.25, 0.5)); sc.push(c.r, c.g, c.b);
+      if (i % 4 === 0) { _b.copy(_a).multiplyScalar(r * rnd(1.08, 1.3)); dp.push(_b.x, _b.y, _b.z); const g = rnd(0.03, 0.08); dc.push(g * 1.5, g * 1.15, g); } }
+    const s1 = ptsOf(sp, sc, 55, 0.22, true, THREE.AdditiveBlending, -3), s2 = ptsOf(dp, dc, 190, 0.22, true, THREE.NormalBlending, -4); overlays.push(s1, s2);
+    { const lm = new THREE.LineBasicMaterial({ color: 0xa890ff, transparent: true, opacity: 0.4, blending: THREE.AdditiveBlending, depthWrite: false, fog: false }), ribs = [];        // contour ribs so the cavity's shape reads
+      const sph = (th, ph) => { _a.set(Math.sin(th) * Math.cos(ph), Math.cos(th), Math.sin(th) * Math.sin(ph)); return _a.clone().multiplyScalar(lbR(_a) * PC); };
+      for (let k = 1; k < 12; k++) { const pts = []; for (let i = 0; i <= 180; i++) pts.push(sph(k / 12 * Math.PI, i / 180 * TAU)); ribs.push(pts); }
+      for (let k = 0; k < 16; k++) { const pts = []; for (let i = 0; i <= 120; i++) pts.push(sph(i / 120 * Math.PI, k / 16 * TAU)); ribs.push(pts); }
+      for (const pts of ribs) { const ln = new THREE.Line(new THREE.BufferGeometry().setFromPoints(pts), lm); ln.frustumCulled = false; ln.userData.lb = true; w.group.add(ln); overlays.push(ln); } }
+    for (const t of tun) { const pos = t.dir.clone().multiplyScalar(t.len * 0.7 * PC); objs.push({ name: t.name, pos, rad: 500, desc: t.desc, kind: 'bubble', seen: false, ...lbd(pos) });
+      const lp = [], lc = []; for (let i = 0; i < 260; i++) { const u = rnd(0.25, 1); _b.copy(t.dir).multiplyScalar(u * t.len * PC); _b.x += gauss() * 60; _b.y += gauss() * 60; _b.z += gauss() * 60; lp.push(_b.x, _b.y, _b.z); c.setHSL(0.55, 0.8, 0.5); lc.push(c.r, c.g, c.b); }
+      overlays.push(ptsOf(lp, lc, 14, 0.12, true, THREE.AdditiveBlending, -3)); }
+    const wall = (name, l, b, desc) => { const pos = gal(l, b, 1, V()); pos.multiplyScalar(lbR(pos.clone().normalize())); objs.push({ name, pos, rad: 400, desc, kind: 'bubble', seen: false, ...lbd(pos) }); };
+    wall('Local Bubble wall (Sco-Cen side)', 340, 5, 'Nearest part of the Local Bubble wall, where it meets the Loop I superbubble. The bubble is a cavity of hot, thin gas about 300 pc across, blown by some 15 supernovae over the last 14 million years; nearly all nearby star-forming clouds lie on its surface.');
+    wall('Local Bubble wall (Taurus side)', 172, -15, 'Wall of the Local Bubble toward the Taurus clouds, which sit on its surface.');
+    const fp2 = [], fc2 = [];
+    for (const [name, l, b, d, r, hue, desc] of [['Local Interstellar Cloud (Local Fluff)', 30, 15, 9, 9, 0.08, 'Warm, partly ionised cloud about 10 pc across that the Sun has been crossing for tens of thousands of years. Drawn enlarged.'],
+      ['G-Cloud', 315, 0, 22, 8, 0.12, 'Neighbouring cloud that holds Alpha Centauri; the Sun is heading into it. Drawn enlarged.'], ['Local Leo Cold Cloud', 221, 45, 30, 4, 0.58, 'Very cold, thin sheet of gas inside the hot Local Bubble. Drawn enlarged.']]) {
+      const pos = gal(l, b, d, V()); objs.push({ name, pos, rad: 150, desc, kind: 'bubble', seen: false, ...lbd(pos) });
+      for (let i = 0; i < 220; i++) { _b.set(gauss(), gauss() * 0.5, gauss()).multiplyScalar(r * PC * 0.5).add(pos); c.setHSL(hue + rnd(-0.02, 0.02), 0.6, rnd(0.3, 0.5)); fp2.push(_b.x, _b.y, _b.z); fc2.push(c.r, c.g, c.b); } }
+    overlays.push(ptsOf(fp2, fc2, 45, 0.07, true, THREE.AdditiveBlending, -3)); }
+  for (const [name, l, b, d, colr, desc] of X_STARS) {                     // stars nearer than 60 pc are spread over a shell beyond the Sol system, in their true directions and order
+    if (objs.some(o => o.name === name || name.startsWith(o.name + ' '))) continue;
+    const pos = gal(l, b, d < 60 ? 100 + d * 1.5 : d, V());
+    for (let it = 0; it < 40 && objs.some(o => o.kind === 'star' && o.pos.distanceTo(pos) < 260); it++) pos.multiplyScalar(1 + 80 / pos.length());
+    objs.push({ name, pos, rad: 220, kind: 'star', l, b, d, seen: false, fam: true, desc: desc + (d < 60 ? ' Drawn farther out than its true distance.' : '') });
+    starBall(pos, d < 60 ? 14 : 30, colr, false); c.set(colr); gp.push(pos.x, pos.y, pos.z); gc.push(c.r, c.g, c.b); }
   // galaxies: Milky Way satellites, the Local Group and nearby groups out to the Virgo Cluster (positions real, shapes procedural)
   { const INCL = { 'Andromeda': 77, 'Triangulum': 54, 'Sombrero': 84, 'NGC 4945': 80, 'NGC 55': 82, 'NGC 253': 78, 'Cigar': 80, 'M101': 18, 'M74': 15, 'M51': 22, 'M83': 24, 'NGC 6946': 30, 'M100': 30, 'IC 342': 25, 'NGC 3109': 80 };
     X_GALAXIES.forEach(([name, l, b, d, type, rk, desc], gi) => {
@@ -993,7 +1027,7 @@ function galaxyWorld() {
     for (const [g, sp] of spinners) g.rotation.y = t * sp;
     discMat.opacity = (face ? 0.62 : 0.32) * clamp01((Math.abs(p.y) - 1500) / (face ? 12000 : 40000)) * clamp(1.5e6 / dGC, 0.25, 1);
     starField.material.opacity = (face ? 0.22 + 0.33 * clamp01(Math.abs(p.y) / 30000) : 0.85) * clamp(4e4 / dGC, face ? 0.04 : 0.22, 1) * (1 - near);   // edge-on, the stacked points would burn out to a white line
-    for (const o of overlays) if (o.isLine) o.material.opacity = (o.userData.op ??= o.material.opacity) * (1 - 0.85 * near);
+    for (const o of overlays) if (o.isLine) o.material.opacity = (o.userData.op ??= o.material.opacity) * (o.userData.lb ? clamp01(5000 / p.length()) : 1 - 0.85 * near);
     hazeM.opacity = 0.03 * (1 - 0.85 * near) * Math.max(far2, 0.15); dustM.opacity = 0.6 * (1 - 0.85 * near);   // keep the core from washing out to white in far views
     if (w.note) { game.say(w.note, 2); w.note = null; }
     for (const o of objs) { o.dist = o.pos.distanceTo(p); }
