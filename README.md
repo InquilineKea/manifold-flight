@@ -1,5 +1,7 @@
 # Manifold Flight Combat
 
+[**Play Manifold Flight**](https://inquilinekea.github.io/manifold-flight/)
+
 Browser 3D flight combat sim (three.js, no build step). Fly an Me 262, Spitfire, P-51D, A6M Zero or Me 163 over curved manifolds with live flow fields.
 
     python3 -m http.server 8765   # then open http://localhost:8765
