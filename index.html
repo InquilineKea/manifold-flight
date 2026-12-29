@@ -3,6 +3,15 @@
 <head>
 <meta charset="utf-8">
 <title>Manifold Flight Combat</title>
+<meta name="description" content="Fly historic aircraft over curved worlds with live flow fields: a vortex torus, a trefoil tube city and the Milky Way. A browser 3D flight game.">
+<link rel="canonical" href="https://inquilinekea.github.io/manifold-flight/">
+<meta property="og:type" content="website">
+<meta property="og:title" content="Manifold Flight Combat">
+<meta property="og:description" content="Fly historic aircraft over curved worlds with live flow fields: a vortex torus, a trefoil tube city and the Milky Way. A browser 3D flight game.">
+<meta property="og:url" content="https://inquilinekea.github.io/manifold-flight/">
+<meta property="og:image" content="https://thealexkchen.github.io/img/share/manifold-flight.jpg">
+<meta property="og:image:width" content="1200"><meta property="og:image:height" content="630">
+<meta name="twitter:card" content="summary_large_image">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <style>
   html,body{margin:0;height:100%;overflow:hidden;background:#04030c;color:#d8f6ff;font-family:ui-monospace,Menlo,Consolas,monospace}
@@ -32,6 +41,8 @@
 <canvas id="hud"></canvas>
 <div id="menu">
   <h1>MANIFOLD FLIGHT COMBAT</h1>
+  <p id="no3d" hidden style="max-width:560px;text-align:center;margin:0">This page draws in 3D and needs WebGL, which this browser has switched off. Try another browser, or turn on graphics acceleration in its settings.</p>
+  <script>if(!(()=>{try{const c=document.createElement('canvas');return !!(c.getContext('webgl2')||c.getContext('webgl'))}catch(e){return false}})())document.getElementById("no3d").hidden=false</script>
   <h2>AIRCRAFT</h2>
   <div class="row" id="planes"></div>
   <h2>MANIFOLD</h2>
@@ -42,6 +53,7 @@
     <kbd>R</kbd><kbd>F</kbd> throttle &nbsp; <kbd>Space</kbd>/mouse fire<br>
     <kbd>C</kbd> camera (chase / cockpit / orbit) &nbsp; <kbd>1</kbd>–<kbd>5</kbd> switch world &nbsp; <kbd>Shift</kbd> warp / <kbd>T</kbd> nearby target / <kbd>Y</kbd> landmark / <kbd>U</kbd> planet system / <kbd>J</kbd> famous star / <kbd>H</kbd> black hole / <kbd>K</kbd> galaxy / <kbd>N</kbd> supernova remnant or pulsar / <kbd>V</kbd> chart zoom / <kbd>Z</kbd> chart size / <kbd>L</kbd> labels / <kbd>O</kbd> overlays / <kbd>G</kbd> jump to it (Milky Way; <kbd>G</kbd> elsewhere = teleport to start) &nbsp; <kbd>P</kbd> next aircraft &nbsp; <kbd>B</kbd> bloom &nbsp; <kbd>M</kbd>/<kbd>Esc</kbd> menu
   </div>
+  <div id="more" style="font-size:12px"><a style="color:inherit" href="https://thealexkchen.github.io/project-index.html">More by Alex K. Chen</a></div>
 </div>
 <script type="module" src="./src/main.js"></script>
 </body>
